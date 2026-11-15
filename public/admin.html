@@ -122,6 +122,14 @@
             <label class="field">動態 QR code 每幾分鐘更換<input id="set-rotate" type="number" min="1" max="60" /></label>
             <p class="hint">選「現場動態」時，海報只能看叫號進度。取號要用上方「顯示取號 QR code」給付完款的來賓掃。</p>
 
+            <hr class="sep" />
+            <label class="field">Discord 叫號公告頻道（選用）<input id="set-webhook" autocomplete="off" autocapitalize="none" /></label>
+            <p class="hint">每次叫號會自動在這個頻道發「叫到 12 號｜購買項目」，方便小幫手查看。設定方式：Discord 頻道 → 編輯頻道 → 整合 → Webhook → 新增 → 複製網址。狀態：<span id="webhook-status"></span></p>
+            <div class="row" style="margin-bottom:12px">
+              <button class="btn small secondary" id="btn-webhook-test">傳送測試訊息</button>
+              <button class="btn small ghost" id="btn-webhook-clear">取消頻道公告</button>
+            </div>
+
             <div class="row">
               <button class="btn" id="btn-save">儲存設定</button>
               <button class="btn warn" id="btn-pause">暫停取號</button>

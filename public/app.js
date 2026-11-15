@@ -176,6 +176,39 @@
     }
     lastStatus = t.status;
     renderNotify(t);
+    renderDiscord(t);
+  }
+
+  // ----- Discord DM binding (optional, when the platform has Discord set up) -----
+  function renderDiscord(t) {
+    const card = $('discord-card');
+    const on = config && config.discord && config.discord.enabled && t.status !== 'done';
+    card.classList.toggle('hidden', !on);
+    if (!on) return;
+    const slug = BASE.replace('/b/', '');
+    const bindCode = `${slug}-${t.number}-${t.code}`;
+    let html;
+    if (t.hasDiscord && t.discordDmOk) {
+      html = '<p class="muted" style="margin:0">✅ 已綁定 Discord。快輪到你和叫到號時，機器人會私訊你。</p>';
+    } else if (t.hasDiscord) {
+      html = `<p class="muted" style="margin:0">⚠️ 已綁定，但機器人無法私訊你。請在 Discord 伺服器名稱 → <b>隱私設定</b>，開啟「允許來自伺服器成員的私人訊息」，再輸入一次指令：</p>
+        <p style="margin:10px 0 0"><code style="font-size:1.1rem">/叫號 ${esc(bindCode)}</code></p>`;
+    } else {
+      const invite = config.discord.invite;
+      html = `<p class="muted" style="margin:0 0 10px">有 Discord 的話，可以讓機器人私訊你叫號通知（不用加入主畫面）。</p>
+        <ol style="margin:0;padding-left:1.3em;line-height:1.9">
+          ${invite ? `<li><a href="${esc(invite)}" target="_blank" rel="noopener">加入 Discord 伺服器</a></li>` : '<li>加入活動的 Discord 伺服器</li>'}
+          <li>在任何頻道輸入 <b>/叫號</b>，在「綁定碼」貼上：<br />
+            <code style="font-size:1.15rem;letter-spacing:1px">${esc(bindCode)}</code>
+            <button class="btn small ghost" id="btn-copy-bind" style="margin-left:6px">複製</button></li>
+          <li>機器人回覆「已綁定」就完成了</li>
+        </ol>`;
+    }
+    $('discord-body').innerHTML = html;
+    const copyBtn = $('btn-copy-bind');
+    if (copyBtn) copyBtn.onclick = async () => {
+      try { await navigator.clipboard.writeText(bindCode); toast('綁定碼已複製'); } catch (e) { toast('請長按綁定碼手動複製'); }
+    };
   }
 
   function renderNotify(t) {

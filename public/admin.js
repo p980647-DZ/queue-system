@@ -34,7 +34,7 @@
   // ----- ticket lists -----
   function row(t, actions) {
     const late = t.status === 'called' && minsSince(t.calledAt) >= state.noShowMinutes;
-    const push = t.hasPush ? '🔔' : '<span title="未開啟通知">🔕</span>';
+    const push = (t.hasPush ? '<span title="網頁通知">🔔</span>' : '') + (t.hasDiscord ? '<span title="Discord 私訊">💬</span>' : '') || '<span title="未開啟通知">🔕</span>';
     const info = t.status === 'called'
       ? `<span class="elapsed ${late ? 'late' : ''}">已叫 ${minsSince(t.calledAt)} 分</span>（${fmtTime(t.calledAt)}）`
       : `取號 ${fmtTime(t.createdAt)}`;
@@ -109,6 +109,8 @@
       $('set-auto-skip').checked = s.autoSkip;
       $('set-join-mode').value = s.joinMode;
       $('set-rotate').value = s.rotateMinutes;
+      $('set-webhook').placeholder = s.discordWebhookSet ? '已設定（要更換才貼上新網址）' : '貼上頻道的 Webhook 網址';
+      $('webhook-status').textContent = s.discordWebhookSet ? '✅ 已連上 Discord 頻道' : '尚未設定';
     }
   }
   setInterval(() => { if (state && !$('panel').classList.contains('hidden')) render(state); }, 15000); // keep "已叫 N 分" fresh
@@ -304,10 +306,20 @@
         autoSkip: $('set-auto-skip').checked,
         joinMode: $('set-join-mode').value,
         rotateMinutes: parseInt($('set-rotate').value, 10),
+        ...($('set-webhook').value.trim() ? { discordWebhook: $('set-webhook').value.trim() } : {}),
       }));
+      $('set-webhook').value = '';
       document.activeElement.blur();
       toast('已儲存');
     } catch (e) { toast(e.message); }
+  };
+
+  $('btn-webhook-test').onclick = async () => {
+    try { await api('/discord-test', {}); toast('已傳送測試訊息到 Discord 頻道'); } catch (e) { toast(e.message); }
+  };
+  $('btn-webhook-clear').onclick = async () => {
+    if (!confirm('確定要取消 Discord 頻道公告嗎？')) return;
+    try { render(await api('/settings', { discordWebhook: '' })); toast('已取消頻道公告'); } catch (e) { toast(e.message); }
   };
 
   $('btn-pause').onclick = async () => {

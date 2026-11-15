@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { generateVapidKeys, sendWebPush } from './webpush.js';
 import { json, err, randomId, randomDigits, hmacToken, readJson, PinGuard, validPin, pinError } from './util.js';
+import { discordEnabled, sendDm, postWebhook, WEBHOOK_RE } from './discord.js';
 
 /*
  * One Durable Object per booth. The legacy single-booth deployment lives in
@@ -122,6 +123,8 @@ export class QueueDO extends DurableObject {
       createdAt: t.createdAt,
       calledAt: t.calledAt || null,
       hasPush: Boolean(t.pushSub),
+      hasDiscord: Boolean(t.discordUserId),
+      discordDmOk: t.discordDmOk !== false,
       nowServing: this.meta.nowServing,
       notifyAhead: this.meta.notifyAhead,
       boothName: this.meta.boothName,
@@ -141,6 +144,7 @@ export class QueueDO extends DurableObject {
       items: this.meta.items,
       itemsRequired: this.meta.itemsRequired,
       joinMode: this.meta.joinMode,
+      discord: discordEnabled(this.env) ? { enabled: true, invite: this.env.DISCORD_INVITE_URL || '' } : { enabled: false },
     };
   }
 
@@ -163,6 +167,7 @@ export class QueueDO extends DurableObject {
       paused: m.paused,
       doneCount: m.doneCount,
       pinFromEnv: Boolean(this.isMain && this.env.ADMIN_PIN),
+      discordWebhookSet: Boolean(m.discordWebhook),
       tickets: [...this.tickets.values()]
         .filter((t) => t.status !== 'done')
         .sort((a, b) => a.number - b.number)
@@ -186,8 +191,28 @@ export class QueueDO extends DurableObject {
     return k === (await this.joinToken(0)).token || k === (await this.joinToken(-1)).token;
   }
 
-  // ---------- push ----------
+  // ---------- notifications: web push + Discord DM ----------
+  /** Notify a guest on every channel they turned on. True when at least one was delivered. */
   async push(t, payload) {
+    const [web, dc] = await Promise.all([this.webPush(t, payload), this.discordDm(t, payload)]);
+    return web || dc;
+  }
+  async discordDm(t, payload) {
+    if (!t.discordUserId || !discordEnabled(this.env)) return false;
+    const link = this.meta.origin ? `\n${this.meta.origin}${payload.url || this.ticketUrl(t)}` : '';
+    const r = await sendDm(this.env, t.discordUserId, `**${payload.title}**\n${payload.body}${link}`);
+    if (!r.ok) console.log(`discord dm failed ${this.slug} #${t.number}: ${r.status}`);
+    if (t.discordDmOk !== r.ok) {
+      t.discordDmOk = r.ok;
+      await this.saveTicket(t);
+    }
+    return r.ok;
+  }
+  /** Announce in the booth's own Discord channel (staff / public board). */
+  channelPost(text) {
+    return this.meta.discordWebhook ? postWebhook(this.meta.discordWebhook, text) : Promise.resolve(false);
+  }
+  async webPush(t, payload) {
     if (!t.pushSub) return false;
     try {
       const r = await sendWebPush(t.pushSub, payload, await this.getVapid());
@@ -215,6 +240,7 @@ export class QueueDO extends DurableObject {
     });
   }
   notifySkipped(t) {
+    this.ctx.waitUntil(this.channelPost(`⏭ ${this.meta.boothName} ${t.number} 號過號`));
     return this.push(t, {
       title: `${t.number} 號已過號`,
       body: '請直接回到現場，找小幫手安排。',
@@ -323,6 +349,10 @@ export class QueueDO extends DurableObject {
     if (path === '/manifest.webmanifest') return this.manifest(url);
 
     const body = await readJson(request);
+    if (this.meta.origin !== url.origin && /^https:/.test(url.origin)) {
+      this.meta.origin = url.origin; // used for links in Discord messages
+      await this.saveMeta();
+    }
 
     if (path === '/api/config' && method === 'GET') return json(await this.publicConfig());
 
@@ -470,17 +500,23 @@ export class QueueDO extends DurableObject {
   }
 
   async recover(body) {
-    const number = Number(body.number);
-    const code = String(body.code || '');
+    const r = this.checkTicketCode(body.number, body.code);
+    return r.ticket ? json(this.publicTicket(r.ticket)) : err(r.error, r.status);
+  }
+
+  /** Number + 4-digit code check with brute-force protection. */
+  checkTicketCode(numberIn, codeIn) {
+    const number = Number(numberIn);
+    const code = String(codeIn || '');
     const now = Date.now();
     // brute-force protection: 5 tries per number, 50 per 10 minutes overall
     if (now - this.recoverGlobal.since > 10 * MIN) this.recoverGlobal = { count: 0, since: now };
     const f = this.recoverFails.get(number) || { count: 0, until: 0 };
-    if (now < f.until || this.recoverGlobal.count >= 50) return err('嘗試太多次，請 10 分鐘後再試，或找現場小幫手', 429);
+    if (now < f.until || this.recoverGlobal.count >= 50) return { error: '嘗試太多次，請 10 分鐘後再試，或找現場小幫手', status: 429 };
     const t = [...this.tickets.values()].find((x) => x.number === number && x.status !== 'done');
     if (t && /^\d{4}$/.test(code) && t.code === code) {
       this.recoverFails.delete(number);
-      return json(this.publicTicket(t));
+      return { ticket: t };
     }
     f.count++;
     this.recoverGlobal.count++;
@@ -489,7 +525,7 @@ export class QueueDO extends DurableObject {
       f.until = now + 10 * MIN;
     }
     this.recoverFails.set(number, f);
-    return err('號碼或驗證碼不正確', 404);
+    return { error: '號碼或驗證碼不正確', status: 404 };
   }
 
   async admin(path, method, body) {
@@ -501,7 +537,7 @@ export class QueueDO extends DurableObject {
     if (path === '/export') {
       const tickets = [...this.tickets.values()]
         .sort((a, b) => a.number - b.number)
-        .map(({ pushSub, ...t }) => ({ ...t, hasPush: Boolean(pushSub) }));
+        .map(({ pushSub, discordUserId, ...t }) => ({ ...t, hasPush: Boolean(pushSub), hasDiscord: Boolean(discordUserId) }));
       return json({ boothName: this.meta.boothName, exportedAt: Date.now(), tickets });
     }
     if (method !== 'POST') return err('Method not allowed', 405);
@@ -542,10 +578,15 @@ export class QueueDO extends DurableObject {
     }
 
     if (path === '/settings') return this.settings(body);
+    if (path === '/discord-test') {
+      if (!this.meta.discordWebhook) return err('還沒設定 Discord 頻道 Webhook', 400);
+      const ok = await this.channelPost(`✅ ${this.meta.boothName} 的叫號公告已連上這個頻道`);
+      return ok ? json({ ok }) : err('傳送失敗，請確認 Webhook 網址還有效', 502);
+    }
 
     if (path === '/reset') {
       const keep = Object.fromEntries(
-        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized']
+        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook']
           .filter((k) => k in this.meta)
           .map((k) => [k, this.meta[k]])
       );
@@ -563,11 +604,16 @@ export class QueueDO extends DurableObject {
     t.calledAt = Date.now();
     t.firstCalledAt = t.firstCalledAt || t.calledAt;
     this.meta.nowServing = t.number;
+    const items = itemsText(t.items);
+    this.ctx.waitUntil(this.channelPost(`📣 ${this.meta.boothName} 叫到 **${t.number} 號**${items ? `｜${items}` : ''}`));
     return this.notifyCalled(t);
   }
 
   async settings(b) {
     const m = this.meta;
+    if (typeof b.discordWebhook === 'string' && b.discordWebhook.trim() && !WEBHOOK_RE.test(b.discordWebhook.trim())) {
+      return err('Discord Webhook 網址格式不對，請在頻道設定 → 整合 → Webhook 複製網址', 400);
+    }
     if (typeof b.boothName === 'string' && b.boothName.trim()) m.boothName = b.boothName.trim().slice(0, 40);
     if (Number.isInteger(b.notifyAhead) && b.notifyAhead >= 0 && b.notifyAhead <= 50) m.notifyAhead = b.notifyAhead;
     if (typeof b.avgMinutes === 'number' && b.avgMinutes >= 0 && b.avgMinutes <= 120) m.avgMinutes = b.avgMinutes;
@@ -582,6 +628,7 @@ export class QueueDO extends DurableObject {
     }
     if (typeof b.itemsRequired === 'boolean') m.itemsRequired = b.itemsRequired;
     if (typeof b.paused === 'boolean') m.paused = b.paused;
+    if (typeof b.discordWebhook === 'string') m.discordWebhook = b.discordWebhook.trim() || null;
     if (b.newPin !== undefined) {
       if (this.isMain && this.env.ADMIN_PIN) return err('密碼由 Cloudflare 環境變數 ADMIN_PIN 設定，請到後台修改', 400);
       if (!validPin(b.newPin)) return err('密碼至少 4 個字元', 400);
@@ -602,6 +649,26 @@ export class QueueDO extends DurableObject {
       if (typeof body.name === 'string' && body.name.trim()) this.meta.boothName = body.name.trim().slice(0, 40);
       await this.saveMeta();
       return json({ ok: true });
+    }
+    if (action === 'discord-bind') {
+      if (!this.meta.initialized && !this.isMain) return json({ message: '❌ 找不到這個攤位，請確認綁定碼。' });
+      const r = this.checkTicketCode(body.number, body.code);
+      if (!r.ticket) return json({ message: `❌ ${r.error}。請確認綁定碼是否正確。` });
+      const t = r.ticket;
+      t.discordUserId = String(body.userId || '');
+      const items = itemsText(t.items);
+      const ok = await this.discordDm(t, {
+        title: `✅ 已綁定「${this.meta.boothName}」${t.number} 號`,
+        body: (items ? `項目：${items}\n` : '') + `快輪到你和叫到號時，會在這裡私訊通知你。`,
+        url: this.ticketUrl(t),
+      });
+      await this.saveTicket(t);
+      this.broadcast();
+      return json({
+        message: ok
+          ? `✅ 已綁定「${this.meta.boothName}」${t.number} 號，已私訊你一則確認訊息。`
+          : `⚠️ 已綁定 ${t.number} 號，但機器人無法私訊你。請到伺服器名稱 → 隱私設定，開啟「允許來自伺服器成員的私人訊息」，再輸入一次指令。`,
+      });
     }
     if (action === 'summary') {
       return json({

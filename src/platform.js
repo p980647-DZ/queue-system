@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, err, readJson, PinGuard, validPin, pinError, SLUG_RE, RESERVED_SLUGS } from './util.js';
+import { discordEnabled, registerCommands, botInviteUrl } from './discord.js';
 
 /*
  * Platform registry: the deployment owner creates and manages booths here
@@ -103,6 +104,24 @@ export class PlatformDO extends DurableObject {
       }
       const res = await this.call(slug, 'setpin', { pin: body.pin });
       return res.ok ? json({ ok: true }) : err(res.data.error || '設定失敗', res.status);
+    }
+
+    if (path === '/api/platform/discord' && method === 'GET') {
+      const on = discordEnabled(this.env);
+      return json({
+        enabled: on,
+        serverInvite: this.env.DISCORD_INVITE_URL || '',
+        botInvite: on ? botInviteUrl(this.env) : '',
+        interactionsUrl: new URL('/api/discord/interactions', request.url).toString(),
+        commandsRegistered: Boolean(await this.ctx.storage.get('discordCommands')),
+      });
+    }
+    if (path === '/api/platform/discord/register' && method === 'POST') {
+      if (!discordEnabled(this.env)) return err('還沒設定 Discord 的三組資料', 400);
+      const r = await registerCommands(this.env);
+      if (!r.ok) return err(`註冊指令失敗（${r.status}），請確認 Bot Token 和 Application ID 正確`, 502);
+      await this.ctx.storage.put('discordCommands', Date.now());
+      return json({ ok: true });
     }
 
     if (path === '/api/platform/password' && method === 'POST') {

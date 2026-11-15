@@ -140,6 +140,34 @@ ${u.admin}
     try { await api('/booths'); savePin(pin); loadBooths(); } catch (err) { toast(err.message); }
   };
 
+  // ----- Discord setup -----
+  async function loadDiscord() {
+    try {
+      const d = await api('/discord');
+      const step = (done, text) => `<li style="margin-bottom:8px">${done ? '✅' : '⬜'} ${text}</li>`;
+      $('discord-body').innerHTML = `
+        <p class="muted" style="margin-top:0">設定好之後，來賓可以選擇用 Discord 私訊接收叫號通知，所有攤位共用一個機器人。</p>
+        <ol style="list-style:none;padding:0;margin:0">
+          ${step(d.enabled, `在電腦終端機存入 Discord 的資料（見下方指令）${d.enabled ? '' : '<br /><span class="hint">完成後重新整理這一頁</span>'}`)}
+          ${step(false, `到 Discord Developer Portal → General Information，把 <b>Interactions Endpoint URL</b> 設成：<div class="link-row" style="margin-top:4px"><code>${esc(d.interactionsUrl)}</code><button class="btn small ghost" data-copy="${esc(d.interactionsUrl)}">複製</button></div>`)}
+          ${step(d.commandsRegistered, `註冊 <b>/叫號</b> 指令 ${d.enabled ? '<button class="btn small secondary" id="btn-dc-register">註冊</button>' : ''}`)}
+          ${step(false, d.enabled ? `<a href="${esc(d.botInvite)}" target="_blank" rel="noopener">邀請機器人進你的伺服器</a>` : '邀請機器人進你的伺服器')}
+          ${step(Boolean(d.serverInvite), `伺服器邀請連結（給來賓加入用）：${d.serverInvite ? esc(d.serverInvite) : '尚未設定'}`)}
+        </ol>
+        ${d.enabled ? '' : `<p class="hint" style="margin-top:8px">在 queue-system 資料夾依序執行，每一行會要你貼上對應的值：</p>
+        <pre style="white-space:pre-wrap;background:#fdf5f0;padding:10px;border-radius:10px;font-size:0.8rem">npx wrangler secret put DISCORD_APPLICATION_ID --name booth-amy
+npx wrangler secret put DISCORD_PUBLIC_KEY --name booth-amy
+npx wrangler secret put DISCORD_BOT_TOKEN --name booth-amy
+npx wrangler secret put DISCORD_INVITE_URL --name booth-amy</pre>`}`;
+      const reg = $('btn-dc-register');
+      if (reg) reg.onclick = async () => {
+        try { await api('/discord/register', {}); toast('已註冊 /叫號 指令'); loadDiscord(); } catch (e) { toast(e.message); }
+      };
+      $('discord-body').querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, '已複製')));
+    } catch (e) { $('discord-body').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  }
+  $('discord').addEventListener('toggle', () => { if ($('discord').open) loadDiscord(); });
+
   $('btn-refresh').onclick = loadBooths;
   // keep the list fresh while the page is open (skip while the owner is typing)
   setInterval(() => {

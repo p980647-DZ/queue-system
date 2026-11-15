@@ -1,4 +1,5 @@
 import { SLUG_RE, RESERVED_SLUGS } from './util.js';
+import { handleInteraction } from './discord.js';
 
 export { QueueDO } from './booth.js';
 export { PlatformDO } from './platform.js';
@@ -31,6 +32,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path === '/api/discord/interactions' && request.method === 'POST') {
+      return handleInteraction(
+        request,
+        env,
+        (slug) => env.QUEUE.get(env.QUEUE.idFromName(slug)),
+        (slug) => SLUG_RE.test(slug) && !RESERVED_SLUGS.has(slug)
+      );
+    }
 
     if (path.startsWith('/api/platform/')) {
       return env.PLATFORM.get(env.PLATFORM.idFromName('platform')).fetch(request);

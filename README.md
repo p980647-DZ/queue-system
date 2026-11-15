@@ -13,6 +13,7 @@
 - **現場動態 QR code**：可以改成 QR code 每幾分鐘自動更換，只有在現場、付完款的人掃得到，避免海報照片被傳到網路上給別人遠端取號
 - **自動估算等待時間**：依照實際叫號速度計算每組要幾分鐘
 - **今日統計與匯出**：取號人數、平均等待、各服務項目數量、各時段人數，可以下載成 Excel 表格（CSV）
+- **Discord 通知（選用）**：來賓可以用 `/叫號` 指令綁定號碼牌，叫號時由機器人私訊，不用加入主畫面、完全免費；攤主也可以設定頻道公告，每次叫號自動發到 Discord 頻道
 - **裝成 App**：攤主叫號台和平台管理頁都可以「加入主畫面」，有自己的圖示，打開是全螢幕，不用上架、免費
 - **多攤位平台**：部署一次，就能在手機上的 `/platform` 頁面幫其他攤主建立攤位，每個攤位有獨立的網址、隊伍和密碼
 
@@ -48,6 +49,28 @@
 
 攤主忘記密碼時，可以在平台頁面直接幫他重設。
 
+## Discord 設定（選用）
+
+### 來賓私訊通知（架設者設定一次，所有攤位共用）
+1. 到 https://discord.com/developers/applications 建立 Application，在「Bot」頁面按 Reset Token 取得 **Bot Token**
+2. 在「General Information」複製 **Application ID** 和 **Public Key**
+3. 在 Discord 建立活動用的伺服器，建立一個「永不過期」的邀請連結
+4. 在 queue-system 資料夾依序執行，每一行貼上對應的值（Token 不要貼在其他地方）：
+   ```bash
+   npx wrangler secret put DISCORD_APPLICATION_ID --name booth-amy
+   npx wrangler secret put DISCORD_PUBLIC_KEY --name booth-amy
+   npx wrangler secret put DISCORD_BOT_TOKEN --name booth-amy
+   npx wrangler secret put DISCORD_INVITE_URL --name booth-amy
+   ```
+5. 回到 Developer Portal → General Information，把 **Interactions Endpoint URL** 設成 `https://你的網址/api/discord/interactions`，按 Save
+6. 打開平台頁 →「💬 Discord 通知設定」→ 按「註冊」，再點「邀請機器人進你的伺服器」
+
+來賓取號後，頁面會出現「用 Discord 接收通知」與綁定碼，在伺服器輸入 `/叫號` 貼上綁定碼就完成。
+來賓要開啟「允許來自伺服器成員的私人訊息」，機器人才能私訊他（綁定時若失敗會提示）。
+
+### 攤位頻道公告（攤主自己設定）
+攤主叫號台 → ⚙️ 設定 →「Discord 叫號公告頻道」，貼上頻道的 Webhook 網址（頻道 → 編輯頻道 → 整合 → Webhook）。
+
 ## 免費額度
 Cloudflare 免費方案每天有 10 萬次請求額度，即時更新用 WebSocket，很省額度。一般攤位一天幾百組來賓，大約可以讓 10～20 個攤位同時使用。
 
@@ -62,6 +85,7 @@ npm run deploy
 - `src/index.js`：路由（首頁 = 平台、`/b/<slug>/` 攤位）
 - `src/booth.js`：每個攤位一個 Durable Object（排隊、項目、驗證碼、動態 QR、自動過號 alarm、統計匯出）
 - `src/platform.js`：平台 Durable Object（攤位清單、平台密碼、共用推播金鑰）
+- `src/discord.js`：Discord 指令（HTTP interactions、Ed25519 驗證）、私訊與頻道 Webhook
 - `src/webpush.js`：只用 WebCrypto 寫成的 Web Push（RFC 8291）和 VAPID（RFC 8292）
 - `public/`：前端頁面，所有攤位共用
 - 選用環境變數：`PLATFORM_PIN`（平台固定密碼，忘記平台密碼時用）、`VAPID_SUBJECT`
