@@ -61,7 +61,7 @@ ${u.admin}
       const { booths } = await api('/booths');
       show('panel');
       $('booth-count').textContent = `（${booths.length} 個）`;
-      if (!booths.length) { $('booths').innerHTML = '<p class="muted">還沒有攤位，用上方表單建立第一個。</p>'; return; }
+      if (!booths.length) { $('booths').innerHTML = '<p class="muted">還沒有攤位，用下方「建立新攤位」建立第一個。</p>'; return; }
       $('booths').innerHTML = booths.map((b) => {
         const u = urls(b.slug);
         return `<div class="booth" data-slug="${esc(b.slug)}">
