@@ -109,6 +109,12 @@
     $('join-msg').classList.toggle('hidden', !msg);
     $('join-form').classList.toggle('hidden', Boolean(msg));
     if (!msg) renderPicker();
+    if (isStandalone) {
+      $('standalone-hint').classList.remove('hidden');
+      $('recover').open = true;
+      const take = $('take');
+      if (take.children[1] !== $('recover-card')) take.insertBefore($('recover-card'), take.children[1]);
+    }
   }
 
   // ----- ticket screen -----
@@ -230,6 +236,13 @@
     }
   }
 
+  /** iPhone Safari reads the manifest once per page load: reload so "加入主畫面" carries the ticket. */
+  function reloadForHomeScreen(id) {
+    if (!Q.isIOS || isStandalone || inApp) return false;
+    location.replace(BASE + '/?t=' + encodeURIComponent(id));
+    return true;
+  }
+
   function setTicket(id) {
     ticketId = id;
     store.set(id);
@@ -246,6 +259,7 @@
     try {
       const t = await api('/api/tickets', { method: 'POST', body: { existingId: store.get(), items, k: joinKey } });
       setTicket(t.id);
+      if (reloadForHomeScreen(t.id)) return;
       renderTicket(t);
       connectLive();
     } catch (err) {
@@ -260,6 +274,7 @@
     try {
       const t = await api('/api/recover', { method: 'POST', body: { number: Number($('rec-number').value), code: $('rec-code').value.trim() } });
       setTicket(t.id);
+      if (reloadForHomeScreen(t.id)) return;
       lastStatus = null;
       renderTicket(t);
       connectLive();

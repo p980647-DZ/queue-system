@@ -7,7 +7,21 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="叫號" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <link id="manifest" rel="manifest" href="/manifest.webmanifest" />
+  <script>
+    /* Write the manifest link with the ticket in it before Safari reads it, so
+       "加入主畫面" opens straight to this guest's ticket (the home-screen app
+       does not share Safari's storage on iPhone). */
+    (function () {
+      var b = (location.pathname.match(/^\/b\/[a-z0-9-]+/) || [''])[0];
+      var t = new URLSearchParams(location.search).get('t');
+      if (!t) { try { t = localStorage.getItem('queue-ticket:' + (b || '/')) || (b ? null : localStorage.getItem('queue-ticket-id')); } catch (e) {} }
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.id = 'manifest';
+      l.href = b + '/manifest.webmanifest' + (t ? '?t=' + encodeURIComponent(t) : '');
+      document.head.appendChild(l);
+    })();
+  </script>
   <link rel="stylesheet" href="/style.css" />
   <title>電子叫號</title>
 </head>
@@ -33,7 +47,8 @@
         <p class="muted hidden" id="join-msg" style="margin:0"></p>
       </div>
 
-      <div class="card">
+      <div class="card" id="recover-card">
+        <p class="hidden" id="standalone-hint" style="margin:0 0 10px;font-weight:700">從主畫面打開時，請輸入你的號碼和驗證碼，把號碼牌接回來，接著就可以開啟通知。</p>
         <details id="recover">
           <summary>已經取過號？找回我的號碼</summary>
           <form id="recover-form" style="margin-top:12px">
@@ -87,7 +102,9 @@
             iPhone 需要先把此頁面<b>加入主畫面</b>才能收到通知：<br />
             ① 點 Safari 下方的「分享」按鈕 <span aria-hidden="true">⬆️</span><br />
             ② 選擇「加入主畫面」<br />
-            ③ 從主畫面打開「叫號」，再按「開啟通知」
+            ③ 從主畫面打開「叫號」，再按「開啟通知」<br />
+            ※ iOS 26 以上，加入時請確認「<b>以網頁 App 開啟</b>」是打開的。<br />
+            ※ 號碼會自動帶過去；萬一沒有，用號碼和驗證碼「找回我的號碼」即可。
           </p>
         </div>
       </div>
