@@ -60,11 +60,13 @@ ${u.admin}
     try {
       const { booths } = await api('/booths');
       show('panel');
+      $('booth-count').textContent = `（${booths.length} 個）`;
       if (!booths.length) { $('booths').innerHTML = '<p class="muted">還沒有攤位，用上方表單建立第一個。</p>'; return; }
       $('booths').innerHTML = booths.map((b) => {
         const u = urls(b.slug);
         return `<div class="booth" data-slug="${esc(b.slug)}">
-          <div class="head"><b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)} · 已發 ${b.issued || 0} 號 · 等待 ${b.waiting || 0} 組</span></div>
+          <div class="head"><b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)}</span></div>
+          <div class="muted" style="font-size:0.9rem">目前叫號 <b>${b.nowServing || '—'}</b> · 等待 <b>${b.waiting || 0}</b> 組 · 今日已發 <b>${b.issued || 0}</b> 號</div>
           ${b.pinConfigured ? '' : '<p class="hint" style="margin:0;color:var(--accent-dark)">⚠️ 攤主還沒設定密碼，請盡快把叫號台網址交給攤主。</p>'}
           <div class="link-row">叫號台 <code>${esc(u.admin)}</code><button class="btn small ghost" data-copy="${esc(u.admin)}">複製</button></div>
           <div class="link-row">來賓頁 <code>${esc(u.guest)}</code><button class="btn small ghost" data-copy="${esc(u.guest)}">複製</button></div>
@@ -136,6 +138,10 @@ ${u.admin}
   };
 
   $('btn-refresh').onclick = loadBooths;
+  // keep the list fresh while the page is open (skip while the owner is typing)
+  setInterval(() => {
+    if (pin && !$('panel').classList.contains('hidden') && document.visibilityState === 'visible' && !document.activeElement.matches('input')) loadBooths();
+  }, 30000);
   $('btn-logout').onclick = () => { pin = ''; savePin(''); show('login'); };
   $('btn-pin').onclick = async () => {
     const np = $('set-pin').value;

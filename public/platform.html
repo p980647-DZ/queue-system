@@ -33,6 +33,14 @@
 
     <section id="panel" class="hidden">
       <div class="card">
+        <div class="row" style="align-items:center">
+          <h2 style="margin:0">所有攤位 <span class="muted" id="booth-count" style="font-weight:400"></span></h2>
+          <button class="btn small secondary" id="btn-refresh" style="flex:none">重新整理</button>
+        </div>
+        <div id="booths"><p class="muted">載入中…</p></div>
+      </div>
+
+      <div class="card">
         <h2>建立新攤位</h2>
         <form id="create-form">
           <label class="field">攤位名稱<input id="new-name" maxlength="40" placeholder="例如：小鹿手作攤" required /></label>
@@ -42,18 +50,9 @@
       </div>
 
       <div class="card">
-        <div class="row" style="align-items:center">
-          <h2 style="margin:0">所有攤位</h2>
-          <button class="btn small secondary" id="btn-refresh" style="flex:none">重新整理</button>
-        </div>
-        <div id="booths"><p class="muted">載入中…</p></div>
-      </div>
-
-      <div class="card">
         <details>
           <summary>⚙️ 平台設定</summary>
           <div style="margin-top:12px">
-            <p class="muted">原本的攤位（網站首頁那一個）不在這個清單裡，照常使用 <code>/admin</code>。</p>
             <label class="field">修改平台密碼<input id="set-pin" type="password" autocomplete="new-password" placeholder="新密碼（至少 4 碼）" /></label>
             <div class="row">
               <button class="btn ghost" id="btn-pin">更新密碼</button>

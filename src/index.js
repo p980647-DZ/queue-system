@@ -5,14 +5,18 @@ export { PlatformDO } from './platform.js';
 
 /*
  * Routes
- *   /platform, /api/platform/*   platform page (create / manage booths)
+ *   /  (and /platform)           platform page: the owner sees and manages all booths
+ *   /api/platform/*              platform API
  *   /b/<slug>/...                a booth created on the platform
- *   everything else              the original booth ("main"), at the site root
+ * The site root no longer hosts a booth of its own; the old root booth pages
+ * redirect to the platform page. (The "main" instance still holds the shared
+ * push keys.)
  * Static files in public/ are shared by every booth; pages work out their
  * booth from the URL.
  */
 
 const notFound = () => new Response('Not found', { status: 404 });
+const OLD_ROOT_BOOTH_PAGES = new Set(['/index.html', '/admin', '/admin.html', '/poster', '/poster.html']);
 
 /** Pass a request to a booth, telling it which booth name it was addressed by. */
 function forward(stub, request, url, path, slug) {
@@ -47,9 +51,9 @@ export default {
       return env.ASSETS.fetch(new Request(asset, request));
     }
 
-    if (path.startsWith('/api/') || path === '/manifest.webmanifest') {
-      return forward(env.QUEUE.get(env.QUEUE.idFromName('main')), request, url, path, 'main');
-    }
+    if (path === '/') return env.ASSETS.fetch(new Request(new URL('/platform', url), request));
+    if (OLD_ROOT_BOOTH_PAGES.has(path)) return Response.redirect(`${url.origin}/`, 302);
+    if (path.startsWith('/api/') || path === '/manifest.webmanifest') return notFound();
     return env.ASSETS.fetch(request);
   },
 };

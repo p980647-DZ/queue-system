@@ -6,7 +6,9 @@
   "compatibility_date": "2026-10-01",
   "assets": {
     "directory": "./public",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    // these paths go to the worker first: the site root shows the platform page
+    "run_worker_first": ["/", "/index.html", "/admin", "/admin.html", "/poster", "/poster.html"]
   },
   "durable_objects": {
     "bindings": [

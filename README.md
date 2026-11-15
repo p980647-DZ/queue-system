@@ -17,13 +17,12 @@
 
 ## 頁面
 
-| 網址 | 用途 |
-|---|---|
-| `/` | 原本那個攤位的來賓頁 |
-| `/admin` | 原本那個攤位的叫號台 |
-| `/poster` | 原本那個攤位的 QR code 海報 |
-| `/platform` | 平台管理：建立、管理其他攤位（第一次打開時設定平台密碼） |
-| `/b/攤位代碼/`、`/b/攤位代碼/admin`、`/b/攤位代碼/poster` | 在平台上建立的攤位 |
+| 網址 | 誰用 | 用途 |
+|---|---|---|
+| `/`（網站首頁） | 架設者 | 平台管理：看所有攤位、建立攤位、重設攤主密碼（第一次打開時設定平台密碼） |
+| `/b/攤位代碼/admin` | 攤主 | 叫號台（第一次打開時攤主自己設定密碼） |
+| `/b/攤位代碼/poster` | 攤主 | QR code 海報 |
+| `/b/攤位代碼/` | 來賓 | 取號頁（掃海報 QR code 進來） |
 
 ## 部署（用電腦，只做一次）
 
@@ -35,13 +34,13 @@
    npx wrangler login
    npx wrangler deploy --name booth-amy
    ```
-4. 用手機打開 `https://booth-amy.你的子網域.workers.dev/admin`，設定攤主密碼
+4. 用手機打開 `https://booth-amy.你的子網域.workers.dev`（網站首頁就是平台管理頁），設定平台密碼
 
 ### 更新程式
 換上新版資料夾後，再執行一次 `npx wrangler deploy --name booth-amy`。排隊資料、密碼和設定都會保留。
 
 ### 幫其他攤主建立攤位（只用手機）
-1. 打開 `https://你的網址/platform`，第一次會要你設定**平台密碼**
+1. 打開網站首頁 `https://你的網址`，第一次會要你設定**平台密碼**
 2. 輸入攤位名稱，按「建立攤位」
 3. 按「複製給攤主的說明」，貼到 LINE 傳給攤主
 4. 攤主打開叫號台網址，自己設定攤主密碼
@@ -59,9 +58,9 @@ npm run dev      # 本機測試：http://localhost:8787
 npm run deploy
 ```
 
-- `src/index.js`：路由（平台、`/b/<slug>/` 攤位、根目錄的原本攤位）
+- `src/index.js`：路由（首頁 = 平台、`/b/<slug>/` 攤位）
 - `src/booth.js`：每個攤位一個 Durable Object（排隊、項目、驗證碼、動態 QR、自動過號 alarm、統計匯出）
 - `src/platform.js`：平台 Durable Object（攤位清單、平台密碼、共用推播金鑰）
 - `src/webpush.js`：只用 WebCrypto 寫成的 Web Push（RFC 8291）和 VAPID（RFC 8292）
 - `public/`：前端頁面，所有攤位共用
-- 選用環境變數：`ADMIN_PIN`（原本攤位的固定密碼）、`PLATFORM_PIN`（平台固定密碼）、`BOOTH_NAME`、`VAPID_SUBJECT`
+- 選用環境變數：`PLATFORM_PIN`（平台固定密碼，忘記平台密碼時用）、`VAPID_SUBJECT`
