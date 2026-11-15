@@ -34,15 +34,17 @@
     <button class="btn print" onclick="window.print()">🖨 列印</button>
   </div>
   <script src="/vendor/qrcode.js"></script>
+  <script src="/common.js"></script>
   <script>
-    const qr = qrcode(0, 'M');
-    qr.addData(location.origin + '/');
-    qr.make();
-    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
-    fetch('/api/config').then((r) => r.json()).then((c) => {
+    document.getElementById('qr').innerHTML = Q.qrSvg(Q.guestUrl(), 8);
+    fetch(Q.BASE + '/api/config').then((r) => r.json()).then((c) => {
+      if (c.error) return;
       document.getElementById('booth').textContent = c.boothName;
       document.title = c.boothName + ' - QR code';
       document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = c.notifyAhead));
+      if (c.joinMode === 'rotating') {
+        document.querySelector('.sub').textContent = '掃描查看目前叫號進度｜取號請掃工作人員出示的 QR code';
+      }
     });
   </script>
 </body>

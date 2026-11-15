@@ -1,30 +1,39 @@
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
-  const STORE_KEY = 'queue-ticket-id';
+  const { BASE, toast, esc, itemsChips } = Q;
+  const STORE_KEY = 'queue-ticket:' + (BASE || '/');
   const STATUS_TEXT = { waiting: '等待中', called: '輪到你了！', skipped: '已過號', done: '已完成' };
+
+  // ----- LINE / Instagram / Facebook in-app browsers can't receive notifications -----
+  const inApp = Q.inAppBrowser();
+  const params = new URLSearchParams(location.search);
+  if (inApp === 'LINE' && !params.has('openExternalBrowser')) {
+    params.set('openExternalBrowser', '1'); // LINE then opens the page in the phone's real browser
+    location.replace(location.pathname + '?' + params.toString());
+    return;
+  }
+  if (inApp) {
+    const how = Q.isIOS ? '點右上角「⋯」或分享按鈕，選擇「<b>在 Safari 中開啟</b>」' : '點右上角「⋮」，選擇「<b>用瀏覽器開啟</b>」';
+    $('inapp').innerHTML = `⚠️ 你正在 ${inApp} 內建的瀏覽器裡，<b>這裡收不到叫號通知</b>。<br />請${how}。號碼牌會跟著一起帶過去。`;
+    $('inapp').classList.remove('hidden');
+  }
 
   let config = null;
   let ticketId = null;
   let lastStatus = null;
   let swReg = null;
   let audioCtx = null;
+  const joinKey = params.get('k'); // rotating QR token
+  const picked = {}; // item name -> qty
 
   const store = {
-    get() { try { return localStorage.getItem(STORE_KEY); } catch (e) { return null; } },
-    set(v) { try { v ? localStorage.setItem(STORE_KEY, v) : localStorage.removeItem(STORE_KEY); } catch (e) {} },
+    get() { try { return localStorage.getItem(STORE_KEY) || (BASE ? null : localStorage.getItem('queue-ticket-id')); } catch (e) { return null; } },
+    set(v) { try { v ? localStorage.setItem(STORE_KEY, v) : localStorage.removeItem(STORE_KEY); if (!v && !BASE) localStorage.removeItem('queue-ticket-id'); } catch (e) {} },
   };
 
-  function toast(msg) {
-    const el = document.createElement('div');
-    el.className = 'toast';
-    el.textContent = msg;
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 3000);
-  }
-
   async function api(path, opts) {
-    const res = await fetch(path, {
+    const res = await fetch(BASE + path, {
       headers: { 'Content-Type': 'application/json' },
       ...opts,
       body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
@@ -34,12 +43,10 @@
     return data;
   }
 
-  // ----- Platform detection -----
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-  // ----- Sound / vibration when the page is open -----
+  // ----- sound / vibration while the page is open -----
   function unlockAudio() {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -64,34 +71,63 @@
   document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
   document.addEventListener('click', unlockAudio, { once: true });
 
-  // ----- Rendering -----
+  // ----- take screen -----
+  function renderPicker() {
+    const items = config.items || [];
+    $('pick-title').classList.toggle('hidden', !items.length);
+    $('pick').innerHTML = items
+      .map((name) => {
+        const n = picked[name] || 0;
+        return `<div class="pick-row ${n ? 'on' : ''}"><span class="name">${esc(name)}</span>
+          <span class="stepper"><button type="button" data-item="${esc(name)}" data-d="-1" aria-label="減少">−</button>
+          <b>${n}</b><button type="button" class="plus" data-item="${esc(name)}" data-d="1" aria-label="增加">＋</button></span></div>`;
+      })
+      .join('');
+  }
+  $('pick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-item]');
+    if (!b) return;
+    const name = b.dataset.item;
+    picked[name] = Math.max(0, Math.min(20, (picked[name] || 0) + Number(b.dataset.d)));
+    renderPicker();
+  });
+
   function renderTake() {
     $('take').classList.remove('hidden');
     $('ticket').classList.add('hidden');
+    $('booth').textContent = config.boothName;
+    document.title = config.boothName;
+    document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = config.notifyAhead));
     $('take-serving').textContent = config.nowServing || '—';
     $('take-waiting').textContent = config.waiting;
-    $('take-eta').textContent = Math.round(config.waiting * config.avgMinutes);
-    $('btn-take').disabled = config.paused;
-    $('take-paused').classList.toggle('hidden', !config.paused);
-    $('take-paused').textContent = '目前暫停取號，請洽現場工作人員。';
+    $('take-eta').textContent = Math.round(config.waiting * config.minutesPerGroup);
+
+    let msg = '';
+    if (config.paused) msg = '目前暫停取號，請洽現場工作人員。';
+    else if (config.joinMode === 'rotating' && !joinKey) msg = '📱 取號請掃描攤位現場工作人員出示的 QR code（QR code 會定時更換）。這個頁面可以查看目前的叫號進度。';
+    $('join-msg').textContent = msg;
+    $('join-msg').classList.toggle('hidden', !msg);
+    $('join-form').classList.toggle('hidden', Boolean(msg));
+    if (!msg) renderPicker();
   }
 
+  // ----- ticket screen -----
   function renderTicket(t) {
     $('take').classList.add('hidden');
     $('ticket').classList.remove('hidden');
     $('booth').textContent = t.boothName;
     document.title = `${t.number} 號 - ${t.boothName}`;
     $('my-number').textContent = t.number;
+    $('my-code').textContent = t.code || '----';
+    $('my-items').innerHTML = itemsChips(t.items);
     $('now-serving').textContent = t.nowServing || '—';
     $('ahead').textContent = t.ahead;
-    $('eta').textContent = Math.round(t.estimatedMinutes);
+    $('eta').textContent = t.estimatedMinutes;
 
     const badge = $('status-badge');
     badge.textContent = STATUS_TEXT[t.status] || t.status;
     badge.className = 'badge ' + t.status;
-
-    const card = $('ticket-card');
-    card.classList.toggle('called-banner', t.status === 'called');
+    $('ticket-card').classList.toggle('called-banner', t.status === 'called');
     $('stats-card').classList.toggle('hidden', t.status !== 'waiting');
 
     let msg = '';
@@ -100,7 +136,7 @@
       else if (t.ahead <= t.notifyAhead) msg = `前面剩 ${t.ahead} 組，請返回現場排隊`;
       else msg = `前面剩 ${t.notifyAhead} 組時會通知你，可先離開逛逛`;
     } else if (t.status === 'called') msg = '請回到攤位，出示此頁面號碼';
-    else if (t.status === 'skipped') msg = '請直接回到現場，找小幫手安排';
+    else if (t.status === 'skipped') msg = '已過號，請直接回到現場找小幫手安排';
     else if (t.status === 'done') msg = '感謝你的光臨！';
     $('status-msg').textContent = msg;
 
@@ -109,19 +145,23 @@
     $('btn-cancel').classList.toggle('hidden', finished);
     if (finished) {
       store.set(null);
-      // offer a fresh ticket
       if (!$('btn-new')) {
         const b = document.createElement('button');
         b.id = 'btn-new';
         b.className = 'btn secondary';
         b.style.marginTop = '12px';
         b.textContent = '重新取號';
-        b.onclick = () => { history.replaceState(null, '', '/'); ticketId = null; lastStatus = null; b.remove(); refresh().then(connectLive); };
-        card.appendChild(b);
+        b.onclick = () => {
+          history.replaceState(null, '', BASE + '/');
+          ticketId = null;
+          lastStatus = null;
+          b.remove();
+          refresh().then(connectLive);
+        };
+        $('ticket-card').appendChild(b);
       }
     }
 
-    // Alert when called while page is open (push handles the background case)
     if (lastStatus && lastStatus !== 'called' && t.status === 'called') {
       alertBeep();
       if (document.visibilityState !== 'visible' && swReg && Notification.permission === 'granted') {
@@ -136,9 +176,14 @@
     const btn = $('btn-notify');
     const msg = $('notify-msg');
     $('ios-hint').classList.add('hidden');
+    if (inApp) {
+      btn.classList.add('hidden');
+      msg.textContent = `${inApp} 內建瀏覽器收不到通知，請依頁面最上方的說明改用手機瀏覽器開啟。`;
+      return;
+    }
     if (!pushSupported) {
       btn.classList.add('hidden');
-      if (isIOS && !isStandalone) {
+      if (Q.isIOS && !isStandalone) {
         msg.textContent = '此頁開著時有聲音和震動提醒；想鎖定手機也收到通知，請依下列步驟操作。';
         $('ios-hint').classList.remove('hidden');
       } else {
@@ -148,7 +193,7 @@
     }
     btn.classList.remove('hidden');
     if (Notification.permission === 'denied') {
-      msg.textContent = '通知已被封鎖，請到瀏覽器設定允許此網站的通知。';
+      msg.textContent = '通知已被封鎖，請到手機設定允許此網站的通知。';
       btn.classList.add('hidden');
     } else if (t.hasPush && Notification.permission === 'granted') {
       msg.textContent = '✅ 通知已開啟，可以安心離開，輪到你時手機會跳出通知。';
@@ -163,25 +208,20 @@
     }
   }
 
-  // ----- Data -----
+  // ----- data -----
   async function refresh() {
     try {
-      if (ticketId) {
-        const t = await api('/api/tickets/' + encodeURIComponent(ticketId));
-        renderTicket(t);
-      } else {
+      if (ticketId) renderTicket(await api('/api/tickets/' + encodeURIComponent(ticketId)));
+      else {
         config = await api('/api/config');
-        $('booth').textContent = config.boothName;
-        document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = config.notifyAhead));
-        document.title = config.boothName;
         renderTake();
       }
       $('conn').textContent = '';
     } catch (err) {
-      if (err.status === 404) {
+      if (err.status === 404 && ticketId) {
         store.set(null);
         ticketId = null;
-        history.replaceState(null, '', '/');
+        history.replaceState(null, '', BASE + '/');
         toast('找不到號碼牌，請重新取號');
         await refresh();
         return connectLive();
@@ -193,16 +233,18 @@
   function setTicket(id) {
     ticketId = id;
     store.set(id);
-    history.replaceState(null, '', '/?t=' + encodeURIComponent(id));
-    // So "加入主畫面" opens this ticket directly
-    $('manifest').href = '/manifest.webmanifest?t=' + encodeURIComponent(id);
+    // keep the ticket in the URL, so "open in browser" / bookmarks / home-screen icons carry it along
+    history.replaceState(null, '', BASE + '/?t=' + encodeURIComponent(id));
+    $('manifest').href = BASE + '/manifest.webmanifest?t=' + encodeURIComponent(id);
   }
 
   $('btn-take').onclick = async () => {
+    const items = Object.entries(picked).filter(([, q]) => q > 0).map(([name, qty]) => ({ name, qty }));
+    if (config.itemsRequired && (config.items || []).length && !items.length) return toast('請先選擇購買的服務項目');
     const btn = $('btn-take');
     btn.disabled = true;
     try {
-      const t = await api('/api/tickets', { method: 'POST', body: { existingId: store.get() } });
+      const t = await api('/api/tickets', { method: 'POST', body: { existingId: store.get(), items, k: joinKey } });
       setTicket(t.id);
       renderTicket(t);
       connectLive();
@@ -210,6 +252,20 @@
       toast(err.message);
     } finally {
       btn.disabled = false;
+    }
+  };
+
+  $('recover-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const t = await api('/api/recover', { method: 'POST', body: { number: Number($('rec-number').value), code: $('rec-code').value.trim() } });
+      setTicket(t.id);
+      lastStatus = null;
+      renderTicket(t);
+      connectLive();
+      toast(`已找回 ${t.number} 號`);
+    } catch (err) {
+      toast(err.message);
     }
   };
 
@@ -242,10 +298,7 @@
       if (!config) config = await api('/api/config');
       let sub = await swReg.pushManager.getSubscription();
       if (!sub) {
-        sub = await swReg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(config.vapidPublicKey),
-        });
+        sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.vapidPublicKey) });
       }
       await api('/api/tickets/' + encodeURIComponent(ticketId) + '/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
       toast('通知已開啟 ✅');
@@ -257,7 +310,7 @@
     }
   };
 
-  // ----- Live updates (WebSocket, auto-reconnect) -----
+  // ----- live updates (WebSocket, auto-reconnect) -----
   let ws = null;
   let wsFor = null;
   let retry = 1000;
@@ -265,8 +318,6 @@
     if (msg.type === 'ticket' && ticketId && msg.data.id === ticketId) renderTicket(msg.data);
     else if (msg.type === 'config' && !ticketId) {
       config = msg.data;
-      $('booth').textContent = config.boothName;
-      document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = config.notifyAhead));
       renderTake();
     } else if (msg.type === 'gone') refresh();
   }
@@ -275,8 +326,7 @@
     if (ws && wsFor === target && ws.readyState <= 1) return;
     if (ws) { ws.onclose = null; ws.close(); }
     wsFor = target;
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}/api/ws${target ? '?t=' + encodeURIComponent(target) : ''}`);
+    ws = new WebSocket(Q.wsUrl(target ? 't=' + encodeURIComponent(target) : ''));
     ws.onopen = () => { retry = 1000; $('conn').textContent = ''; };
     ws.onmessage = (e) => { if (e.data !== 'pong') try { onLive(JSON.parse(e.data)); } catch (err) {} };
     ws.onclose = () => {
@@ -286,18 +336,17 @@
     };
   }
   setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, 50000);
-  setInterval(() => { if (!ws || ws.readyState !== 1) refresh(); }, 60000); // fallback
+  setInterval(() => { if (!ws || ws.readyState !== 1) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { refresh(); connectLive(); }
   });
 
-  // ----- Boot -----
+  // ----- boot -----
   (async function init() {
-    if (pushSupported) {
+    if (pushSupported && !inApp) {
       try { swReg = await navigator.serviceWorker.register('/sw.js'); } catch (e) {}
     }
-    const fromUrl = new URLSearchParams(location.search).get('t');
-    const id = fromUrl || store.get();
+    const id = params.get('t') || store.get();
     if (id) setTicket(id);
     try { config = await api('/api/config'); } catch (e) {}
     await refresh();

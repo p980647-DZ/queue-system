@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ee6f57" />
+  <meta name="robots" content="noindex" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <title>攤位管理平台</title>
+</head>
+<body>
+  <div class="wrap">
+    <h1>攤位管理平台</h1>
+
+    <section id="setup" class="card hidden">
+      <h2>第一次使用：設定平台密碼</h2>
+      <p class="muted">這組密碼只有你（平台管理者）使用，用來建立和管理所有攤位。攤主各自有自己的叫號台密碼。</p>
+      <form id="setup-form">
+        <input id="setup-pin" type="password" autocomplete="new-password" placeholder="新密碼（至少 6 碼）" required minlength="4" />
+        <input id="setup-pin2" type="password" autocomplete="new-password" placeholder="再輸入一次" required minlength="4" style="margin-top:8px" />
+        <button class="btn" style="margin-top:10px">設定並登入</button>
+      </form>
+    </section>
+
+    <section id="login" class="card hidden">
+      <h2>請輸入平台密碼</h2>
+      <form id="login-form">
+        <input id="pin" type="password" autocomplete="current-password" placeholder="平台密碼" required />
+        <button class="btn" style="margin-top:10px">登入</button>
+      </form>
+    </section>
+
+    <section id="panel" class="hidden">
+      <div class="card">
+        <h2>建立新攤位</h2>
+        <form id="create-form">
+          <label class="field">攤位名稱<input id="new-name" maxlength="40" placeholder="例如：小鹿手作攤" required /></label>
+          <label class="field">攤位代碼（網址用，可留空自動產生）<input id="new-slug" maxlength="30" placeholder="例如：deer（小寫英文、數字、-）" autocapitalize="none" /></label>
+          <button class="btn">建立攤位</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="row" style="align-items:center">
+          <h2 style="margin:0">所有攤位</h2>
+          <button class="btn small secondary" id="btn-refresh" style="flex:none">重新整理</button>
+        </div>
+        <div id="booths"><p class="muted">載入中…</p></div>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary>⚙️ 平台設定</summary>
+          <div style="margin-top:12px">
+            <p class="muted">原本的攤位（網站首頁那一個）不在這個清單裡，照常使用 <code>/admin</code>。</p>
+            <label class="field">修改平台密碼<input id="set-pin" type="password" autocomplete="new-password" placeholder="新密碼（至少 4 碼）" /></label>
+            <div class="row">
+              <button class="btn ghost" id="btn-pin">更新密碼</button>
+              <button class="btn ghost" id="btn-logout">登出</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/platform.js"></script>
+</body>
+</html>

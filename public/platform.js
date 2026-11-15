@@ -1,0 +1,151 @@
+'use strict';
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const { toast, esc } = Q;
+  const PIN_KEY = 'queue-platform-pin';
+  let pin = '';
+  try { pin = localStorage.getItem(PIN_KEY) || ''; } catch (e) {}
+  const savePin = (v) => { try { v ? localStorage.setItem(PIN_KEY, v) : localStorage.removeItem(PIN_KEY); } catch (e) {} };
+
+  async function api(path, body) {
+    const res = await fetch('/api/platform' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-platform-pin': pin },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) { pin = ''; savePin(''); show('login'); throw new Error('密碼錯誤'); }
+    if (!res.ok) throw new Error(data.error || '操作失敗');
+    return data;
+  }
+
+  function show(which) {
+    ['setup', 'login', 'panel'].forEach((id) => $(id).classList.toggle('hidden', id !== which));
+  }
+
+  const urls = (slug) => {
+    const base = `${location.origin}/b/${slug}`;
+    return { guest: base + '/', admin: base + '/admin', poster: base + '/poster' };
+  };
+
+  function message(b) {
+    const u = urls(b.slug);
+    return `【${b.name} 電子叫號系統】
+
+叫號台網址（攤主用）：
+${u.admin}
+
+━━ 活動前（約 5 分鐘）━━
+1. 用手機打開上面的網址
+2. 第一次打開會要你「設定攤主密碼」，請設定至少 6 碼並記好
+3. 點最下面「設定」確認攤位名稱和服務項目 → 按「儲存設定」
+4. 按「開啟 QR code 海報」→ 截圖 → 列印擺在攤位上
+
+━━ 活動當天 ━━
+・開攤前到設定區按「清空所有號碼」
+・來賓付款後掃 QR code、選購買項目、取號
+・按「叫下一號」，來賓手機會跳出通知，兩邊都會顯示購買項目
+・來賓到了按「完成」；沒來可以「再叫一次」或「過號」
+・來賓號碼不見：在名單上按「補發」讓他掃
+
+只需要手機，不用電腦。忘記密碼請聯絡我。`;
+  }
+
+  async function copy(text, done) {
+    try { await navigator.clipboard.writeText(text); toast(done || '已複製'); }
+    catch (e) { window.prompt('請手動複製：', text); }
+  }
+
+  async function loadBooths() {
+    try {
+      const { booths } = await api('/booths');
+      show('panel');
+      if (!booths.length) { $('booths').innerHTML = '<p class="muted">還沒有攤位，用上方表單建立第一個。</p>'; return; }
+      $('booths').innerHTML = booths.map((b) => {
+        const u = urls(b.slug);
+        return `<div class="booth" data-slug="${esc(b.slug)}">
+          <div class="head"><b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)} · 已發 ${b.issued || 0} 號 · 等待 ${b.waiting || 0} 組</span></div>
+          ${b.pinConfigured ? '' : '<p class="hint" style="margin:0;color:var(--accent-dark)">⚠️ 攤主還沒設定密碼，請盡快把叫號台網址交給攤主。</p>'}
+          <div class="link-row">叫號台 <code>${esc(u.admin)}</code><button class="btn small ghost" data-copy="${esc(u.admin)}">複製</button></div>
+          <div class="link-row">來賓頁 <code>${esc(u.guest)}</code><button class="btn small ghost" data-copy="${esc(u.guest)}">複製</button></div>
+          <div class="row">
+            <button class="btn small" data-act="message">複製給攤主的說明</button>
+            <a class="btn small secondary" href="${esc(u.admin)}" target="_blank">開啟叫號台</a>
+            <a class="btn small secondary" href="${esc(u.poster)}" target="_blank">海報</a>
+          </div>
+          <details><summary class="muted">重設攤主密碼／刪除攤位</summary>
+            <div style="margin-top:10px">
+              <div class="row"><input type="password" placeholder="新的攤主密碼" data-newpin autocomplete="new-password" /><button class="btn small secondary" data-act="pin" style="flex:none">重設</button></div>
+              <button class="btn small ghost" data-act="delete" style="margin-top:10px;color:#b00">刪除這個攤位（資料無法復原）</button>
+            </div>
+          </details>
+        </div>`;
+      }).join('');
+      $('booths')._data = booths;
+    } catch (e) { if (e.message !== '密碼錯誤') toast(e.message); }
+  }
+
+  $('booths').addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-copy]');
+    if (c) return copy(c.dataset.copy, '網址已複製');
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const box = b.closest('.booth');
+    const slug = box.dataset.slug;
+    const booth = ($('booths')._data || []).find((x) => x.slug === slug);
+    if (b.dataset.act === 'message') return copy(message(booth), '說明已複製，可以直接貼到 LINE');
+    if (b.dataset.act === 'pin') {
+      const np = box.querySelector('[data-newpin]').value;
+      if (np.length < 4) return toast('密碼至少 4 個字元');
+      try { await api(`/booths/${slug}/pin`, { pin: np }); toast('攤主密碼已重設，請告訴攤主新密碼'); box.querySelector('[data-newpin]').value = ''; } catch (err) { toast(err.message); }
+    }
+    if (b.dataset.act === 'delete') {
+      if (!confirm(`確定要刪除「${booth.name}」嗎？所有號碼和統計資料都會刪除，無法復原。`)) return;
+      try { await api(`/booths/${slug}/delete`, {}); toast('已刪除'); loadBooths(); } catch (err) { toast(err.message); }
+    }
+  });
+
+  $('create-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const b = await api('/booths', { name: $('new-name').value, slug: $('new-slug').value });
+      $('new-name').value = '';
+      $('new-slug').value = '';
+      toast(`已建立「${b.name}」`);
+      loadBooths();
+    } catch (err) { toast(err.message); }
+  };
+
+  $('setup-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const a = $('setup-pin').value;
+    if (a !== $('setup-pin2').value) return toast('兩次輸入的密碼不一樣');
+    const res = await fetch('/api/platform/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: a }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(data.error || '設定失敗');
+    pin = a;
+    savePin(pin);
+    toast('平台密碼設定完成 ✅');
+    loadBooths();
+  };
+
+  $('login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    pin = $('pin').value;
+    try { await api('/booths'); savePin(pin); loadBooths(); } catch (err) { toast(err.message); }
+  };
+
+  $('btn-refresh').onclick = loadBooths;
+  $('btn-logout').onclick = () => { pin = ''; savePin(''); show('login'); };
+  $('btn-pin').onclick = async () => {
+    const np = $('set-pin').value;
+    if (np.length < 4) return toast('密碼至少 4 個字元');
+    try { await api('/password', { newPin: np }); pin = np; savePin(pin); $('set-pin').value = ''; toast('平台密碼已更新'); } catch (e) { toast(e.message); }
+  };
+
+  (async function init() {
+    if (pin) return loadBooths();
+    const st = await fetch('/api/platform/status').then((r) => r.json()).catch(() => ({ pinConfigured: true }));
+    show(st.pinConfigured ? 'login' : 'setup');
+  })();
+})();

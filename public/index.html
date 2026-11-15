@@ -13,6 +13,7 @@
 </head>
 <body>
   <div class="wrap">
+    <div class="inapp hidden" id="inapp"></div>
     <h1 id="booth">電子叫號</h1>
 
     <!-- 尚未取號 -->
@@ -21,9 +22,31 @@
         <div class="label">目前叫號</div>
         <div class="big-number" id="take-serving">—</div>
         <p class="muted">目前等待 <b id="take-waiting">0</b> 組，預估約 <b id="take-eta">0</b> 分鐘</p>
-        <button class="btn" id="btn-take">領取號碼牌</button>
-        <p class="muted hidden" id="take-paused"></p>
       </div>
+
+      <div class="card" id="join-card">
+        <div id="join-form">
+          <h2 id="pick-title">請選擇你購買的服務項目</h2>
+          <div class="pick" id="pick"></div>
+          <button class="btn" id="btn-take">領取號碼牌</button>
+        </div>
+        <p class="muted hidden" id="join-msg" style="margin:0"></p>
+      </div>
+
+      <div class="card">
+        <details id="recover">
+          <summary>已經取過號？找回我的號碼</summary>
+          <form id="recover-form" style="margin-top:12px">
+            <p class="hint" style="margin:0 0 10px">輸入號碼和取號時拿到的 4 位數驗證碼。</p>
+            <div class="row">
+              <label class="field">號碼<input id="rec-number" type="number" inputmode="numeric" min="1" required /></label>
+              <label class="field">驗證碼<input id="rec-code" type="text" inputmode="numeric" pattern="\d{4}" maxlength="4" required /></label>
+            </div>
+            <button class="btn secondary">找回號碼牌</button>
+          </form>
+        </details>
+      </div>
+
       <div class="card">
         <h2>電子叫號排隊規則</h2>
         <ol class="rules">
@@ -39,10 +62,12 @@
     <!-- 已取號 -->
     <section id="ticket" class="hidden">
       <div class="card center" id="ticket-card">
-        <div class="label" id="ticket-title">你的號碼</div>
+        <div class="label">你的號碼</div>
         <div class="big-number" id="my-number">—</div>
         <span class="badge" id="status-badge">等待中</span>
+        <div class="items-line" id="my-items"></div>
         <p id="status-msg" style="font-size:1.05rem;font-weight:700;margin:12px 0 0"></p>
+        <div class="code-line">驗證碼 <b id="my-code">----</b></div>
       </div>
 
       <div class="card" id="stats-card">
@@ -68,13 +93,14 @@
       </div>
 
       <div class="card">
-        <p class="muted" style="margin-top:0">⚠️ 請勿清除瀏覽器資料。建議將此頁<b>加入書籤</b>或截圖保存號碼。</p>
+        <p class="muted" style="margin-top:0">📸 請<b>截圖保存</b>號碼和驗證碼。換瀏覽器或號碼不見時，可以在取號頁用「找回我的號碼」找回。</p>
         <button class="btn ghost small" id="btn-cancel">取消排隊</button>
       </div>
     </section>
 
     <p class="muted center" id="conn"></p>
   </div>
+  <script src="/common.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -9,8 +9,14 @@
     "binding": "ASSETS"
   },
   "durable_objects": {
-    "bindings": [{ "name": "QUEUE", "class_name": "QueueDO" }]
+    "bindings": [
+      { "name": "QUEUE", "class_name": "QueueDO" },
+      { "name": "PLATFORM", "class_name": "PlatformDO" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["QueueDO"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["QueueDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["PlatformDO"] }
+  ],
   "observability": { "enabled": true }
 }
