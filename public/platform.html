@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#ee6f57" />
   <meta name="robots" content="noindex" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="攤位平台" />
+  <link rel="apple-touch-icon" href="/icon-platform-192.png" />
+  <link rel="manifest" href="/platform.webmanifest" />
   <link rel="stylesheet" href="/style.css" />
   <title>攤位管理平台</title>
 </head>
@@ -48,6 +52,8 @@
           <button class="btn">建立攤位</button>
         </form>
       </div>
+
+      <div class="card hidden" id="install-card"></div>
 
       <div class="card">
         <details>

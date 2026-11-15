@@ -127,6 +127,7 @@
     try {
       render(await api('/state'));
       connectLive();
+      Q.installCard($('install-card'), '攤主叫號台');
     } catch (e) { if (e.message !== '密碼錯誤') toast(e.message); }
   }
 

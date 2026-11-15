@@ -4,6 +4,7 @@
   const { toast, esc } = Q;
   const PIN_KEY = 'queue-platform-pin';
   let pin = '';
+  let installShown = false;
   try { pin = localStorage.getItem(PIN_KEY) || ''; } catch (e) {}
   const savePin = (v) => { try { v ? localStorage.setItem(PIN_KEY, v) : localStorage.removeItem(PIN_KEY); } catch (e) {} };
 
@@ -40,6 +41,7 @@ ${u.admin}
 2. 第一次打開會要你「設定攤主密碼」，請設定至少 6 碼並記好
 3. 點最下面「設定」確認攤位名稱和服務項目 → 按「儲存設定」
 4. 按「開啟 QR code 海報」→ 截圖 → 列印擺在攤位上
+5. 建議把叫號台裝成 App：iPhone 用 Safari 點「分享 → 加入主畫面」；Android 點 Chrome「⋮ → 加到主畫面」
 
 ━━ 活動當天 ━━
 ・開攤前到設定區按「清空所有號碼」
@@ -60,6 +62,7 @@ ${u.admin}
     try {
       const { booths } = await api('/booths');
       show('panel');
+      if (!installShown) { installShown = true; Q.installCard($('install-card'), '攤位平台'); }
       $('booth-count').textContent = `（${booths.length} 個）`;
       if (!booths.length) { $('booths').innerHTML = '<p class="muted">還沒有攤位，用下方「建立新攤位」建立第一個。</p>'; return; }
       $('booths').innerHTML = booths.map((b) => {

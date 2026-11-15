@@ -5,7 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#ee6f57" />
   <meta name="robots" content="noindex" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="攤主叫號" />
+  <link rel="apple-touch-icon" href="/icon-admin-192.png" />
+  <script>
+    (function () {
+      var b = (location.pathname.match(/^\/b\/[a-z0-9-]+/) || [''])[0];
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.href = b + '/manifest.webmanifest?app=admin';
+      document.head.appendChild(l);
+    })();
+  </script>
   <link rel="stylesheet" href="/style.css" />
   <title>攤主叫號台</title>
   <style>
@@ -67,6 +79,8 @@
         <h2>過號</h2>
         <div id="list-skipped"><p class="muted">無</p></div>
       </div>
+
+      <div class="card hidden" id="install-card"></div>
 
       <div class="card">
         <details id="stats">

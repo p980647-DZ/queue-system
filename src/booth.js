@@ -399,23 +399,39 @@ export class QueueDO extends DurableObject {
   }
 
   manifest(url) {
-    const t = (url.searchParams.get('t') || '').replace(/[^\w-]/g, '');
-    return new Response(
-      JSON.stringify({
+    const icons = (name) => [
+      { src: `/icon${name}-192.png`, sizes: '192x192', type: 'image/png' },
+      { src: `/icon${name}-512.png`, sizes: '512x512', type: 'image/png' },
+    ];
+    let m;
+    if (url.searchParams.get('app') === 'admin') {
+      // the stall owner's call screen, installed as its own app
+      m = {
+        id: `${this.base}/admin`,
+        name: `${this.meta.boothName} 叫號台`,
+        short_name: '攤主叫號',
+        start_url: `${this.base}/admin`,
+        scope: `${this.base}/admin`,
+        display: 'standalone',
+        background_color: '#fdf1e6',
+        theme_color: '#2b211d',
+        icons: icons('-admin'),
+      };
+    } else {
+      const t = (url.searchParams.get('t') || '').replace(/[^\w-]/g, '');
+      m = {
+        id: `${this.base}/`,
         name: this.meta.boothName,
         short_name: '叫號',
         start_url: t ? `${this.base}/?t=${t}` : `${this.base}/`,
-        scope: '/',
+        scope: `${this.base}/`,
         display: 'standalone',
         background_color: '#fdf1e6',
         theme_color: '#ee6f57',
-        icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-        ],
-      }),
-      { headers: { 'Content-Type': 'application/manifest+json' } }
-    );
+        icons: icons(''),
+      };
+    }
+    return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json' } });
   }
 
   async takeTicket(body) {
