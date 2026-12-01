@@ -138,6 +138,8 @@
         <button type="button" class="btn small ghost" id="settings-close">關閉</button>
       </div>
           <div>
+            <label class="field">攤位名稱<input id="set-name" maxlength="40" /></label>
+            <hr class="sep" />
             <h3>攤位外觀</h3>
             <div class="logo-edit">
               <img id="logo-preview" class="logo hidden" alt="攤位 Logo" />
@@ -152,8 +154,22 @@
             <div class="label">主題色（立即套用到你的所有頁面）</div>
             <div class="swatches" id="swatches"></div>
             <hr class="sep" />
-            <label class="field">攤位名稱<input id="set-name" maxlength="40" /></label>
-
+            <h3 id="dc-section">Discord 叫號通知</h3>
+            <p style="margin:0 0 8px;font-weight:700" id="dc-status"></p>
+            <p class="hint">連接後，來賓取號時可以選「用 Discord 接收通知」，授權一次就會自動加入你的 Discord 伺服器。叫到號時，系統在你選的頻道 @ 那位來賓，他的手機鎖定也會跳通知。沒有用 Discord 的來賓，頻道也會顯示「叫到幾號、買了什麼」，方便小幫手一起看。</p>
+            <div id="dc-own" class="hidden">
+              <label class="field">叫號用的頻道<select id="dc-channel"><option value="">載入中…</option></select></label>
+              <div class="row" style="margin-bottom:12px">
+                <button type="button" class="btn small secondary" id="btn-dc-create">建立新頻道</button>
+                <button type="button" class="btn small danger" id="btn-dc-disconnect">中斷連接</button>
+              </div>
+            </div>
+            <div class="row" style="margin-bottom:12px">
+              <button type="button" class="btn small hidden" id="btn-dc-connect">連接我的 Discord 伺服器</button>
+              <a class="btn small secondary hidden" id="dc-open" target="_blank" rel="noopener">打開 Discord 頻道</a>
+              <button type="button" class="btn small secondary hidden" id="btn-webhook-test">傳送測試訊息</button>
+            </div>
+            <hr class="sep" />
             <label class="field">服務項目（一行一個）<textarea id="set-items" rows="4"></textarea></label>
             <label class="check"><input type="checkbox" id="set-items-required" /> 取號時一定要選擇項目</label>
 
@@ -177,22 +193,6 @@
             <label class="field">動態 QR code 每幾分鐘更換<input id="set-rotate" type="number" min="1" max="60" /></label>
             <p class="hint">選「現場動態」時，海報只能看叫號進度。取號要用上方「顯示取號 QR code」給付完款的來賓掃。</p>
 
-            <hr class="sep" />
-            <h3 id="dc-section">Discord 叫號通知</h3>
-            <p style="margin:0 0 8px;font-weight:700" id="dc-status"></p>
-            <p class="hint">連接後，來賓取號時可以選「用 Discord 接收通知」，授權一次就會自動加入你的 Discord 伺服器。叫到號時，系統在你選的頻道 @ 那位來賓，他的手機鎖定也會跳通知。沒有用 Discord 的來賓，頻道也會顯示「叫到幾號、買了什麼」，方便小幫手一起看。</p>
-            <div id="dc-own" class="hidden">
-              <label class="field">叫號用的頻道<select id="dc-channel"><option value="">載入中…</option></select></label>
-              <div class="row" style="margin-bottom:12px">
-                <button type="button" class="btn small secondary" id="btn-dc-create">建立新頻道</button>
-                <button type="button" class="btn small danger" id="btn-dc-disconnect">中斷連接</button>
-              </div>
-            </div>
-            <div class="row" style="margin-bottom:12px">
-              <button type="button" class="btn small hidden" id="btn-dc-connect">連接我的 Discord 伺服器</button>
-              <a class="btn small secondary hidden" id="dc-open" target="_blank" rel="noopener">打開 Discord 頻道</a>
-              <button type="button" class="btn small secondary hidden" id="btn-webhook-test">傳送測試訊息</button>
-            </div>
 
             <div class="row">
               <button class="btn" id="btn-save">儲存設定</button>
