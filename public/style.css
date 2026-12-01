@@ -189,6 +189,33 @@ ol.rules em { color: var(--accent-dark); font-style: normal; font-weight: 800; }
 .inapp b { color: #ffd2c4; }
 
 /* ---------- admin ---------- */
+.top-bar { position: relative; display: flex; align-items: center; justify-content: center; margin: 4px 0 16px; min-height: 48px; }
+.top-bar h1 { margin: 0; }
+.bell {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid var(--border); background: var(--card);
+  display: grid; place-items: center; color: var(--text); cursor: pointer; padding: 0;
+}
+.bell:active { transform: translateY(-50%) scale(0.94); }
+.bell .dot { position: absolute; top: 9px; right: 10px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--card); }
+.bell.ring svg { animation: ring 1.2s ease 2; transform-origin: 50% 10%; }
+@keyframes ring { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
+
+.sheet-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(30, 20, 15, 0.45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  background: var(--card); width: 100%; max-width: 560px; max-height: 82vh; overflow-y: auto;
+  border-radius: 22px 22px 0 0; padding: 18px max(18px, env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  animation: sheet-up 0.25s ease;
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.sheet-head h2 { margin: 0; }
+.news-entry { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.news-entry:last-child { border-bottom: 0; }
+.news-entry .when { font-size: 0.82rem; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.news-entry .new { background: var(--danger); color: #fff; font-size: 0.72rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; }
+.news-entry h3 { margin: 4px 0 8px; font-size: 1.05rem; }
+.news-entry ul { margin: 0; padding-left: 1.2em; line-height: 1.75; font-size: 0.95rem; }
 .has-bar { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .action-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;

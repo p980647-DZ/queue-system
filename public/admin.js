@@ -438,5 +438,38 @@
     showLogin();
   };
 
+  // ----- 🔔 update notes -----
+  const NEWS_KEY = 'queue-news-seen:' + (BASE || '/');
+  const news = window.CHANGELOG || [];
+  let seenNews = '';
+  try { seenNews = localStorage.getItem(NEWS_KEY) || ''; } catch (e) {}
+  const latestNews = news.length ? news[0].id : '';
+  function renderNewsDot() {
+    const unread = latestNews && latestNews !== seenNews;
+    $('news-dot').classList.toggle('hidden', !unread);
+    $('btn-news').classList.toggle('ring', Boolean(unread));
+    $('btn-news').setAttribute('aria-label', unread ? '更新內容（有新的更新）' : '更新內容');
+  }
+  function openNews() {
+    const previous = seenNews;
+    $('news-list').innerHTML = news.length
+      ? news.map((n) => `<div class="news-entry">
+          <div class="when">${esc(n.date)}${!previous || n.id > previous ? '<span class="new">NEW</span>' : ''}</div>
+          <h3>${esc(n.title)}</h3>
+          <ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+        </div>`).join('')
+      : '<p class="muted">目前沒有更新內容。</p>';
+    $('news').classList.remove('hidden');
+    seenNews = latestNews;
+    try { localStorage.setItem(NEWS_KEY, latestNews); } catch (e) {}
+    renderNewsDot();
+  }
+  const closeNews = () => $('news').classList.add('hidden');
+  $('btn-news').onclick = openNews;
+  $('news-close').onclick = closeNews;
+  $('news').addEventListener('click', (e) => { if (e.target.id === 'news') closeNews(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNews(); });
+  renderNewsDot();
+
   load();
 })();

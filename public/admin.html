@@ -24,7 +24,13 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>攤主叫號台</h1>
+    <header class="top-bar">
+      <h1>攤主叫號台</h1>
+      <button type="button" class="bell" id="btn-news" aria-label="更新內容" title="更新內容">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="dot hidden" id="news-dot"></span>
+      </button>
+    </header>
 
     <section id="setup" class="card hidden">
       <h2>第一次使用：設定攤主密碼</h2>
@@ -166,6 +172,16 @@
     </section>
   </div>
 
+  <div class="sheet-backdrop hidden" id="news" role="dialog" aria-modal="true" aria-labelledby="news-title">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="news-title">🔔 更新內容</h2>
+        <button type="button" class="btn small ghost" id="news-close">關閉</button>
+      </div>
+      <div id="news-list"></div>
+    </div>
+  </div>
+
   <div class="action-bar hidden" id="action-bar">
     <div class="inner">
       <button type="button" class="btn call" id="btn-call-next">📣 叫下一號</button>
@@ -184,6 +200,7 @@
   </div>
 
   <script src="/vendor/qrcode.js"></script>
+  <script src="/changelog.js"></script>
   <script src="/admin.js"></script>
 </body>
 </html>
