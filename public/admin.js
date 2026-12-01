@@ -5,6 +5,13 @@
   const PIN_KEY = 'queue-admin-pin:' + (BASE || '/');
   let pin = '';
   let state = null;
+
+  // LINE opens pages with openExternalBrowser=1 in the phone's real browser,
+  // where Discord sign-in, notifications and "add to home screen" all work.
+  if (Q.inAppBrowser() === 'LINE' && !new URLSearchParams(location.search).has('openExternalBrowser')) {
+    location.replace(Q.externalUrl());
+    return;
+  }
   try { pin = localStorage.getItem(PIN_KEY) || (BASE ? '' : localStorage.getItem('queue-admin-pin')) || ''; } catch (e) {}
 
   const savePin = (v) => { try { v ? localStorage.setItem(PIN_KEY, v) : localStorage.removeItem(PIN_KEY); if (!BASE) localStorage.removeItem('queue-admin-pin'); } catch (e) {} };
@@ -435,6 +442,7 @@
   };
 
   $('btn-dc-connect').onclick = async () => {
+    if (Q.needRealBrowser('連接 Discord 伺服器')) return;
     try { location.href = (await api('/discord/connect', {})).url; } catch (e) { toast(e.message); }
   };
   $('dc-channel').onchange = async () => {

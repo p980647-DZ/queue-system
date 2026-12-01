@@ -34,7 +34,8 @@
     return `【${b.name} 電子叫號系統】
 
 叫號台網址（攤主用）：
-${u.admin}
+${u.admin}?openExternalBrowser=1
+（請用 Safari 或 Chrome 開啟，不要在 LINE、IG 裡面開，否則連接 Discord 會失敗）
 
 ━━ 活動前（約 5 分鐘）━━
 1. 用手機打開上面的網址

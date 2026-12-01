@@ -133,6 +133,55 @@ window.Q = (function () {
     return `${proto}//${location.host}${BASE}/api/ws${query ? '?' + query : ''}`;
   }
 
+  /** URL of the current page that LINE opens in the phone's real browser. */
+  function externalUrl(extra) {
+    const u = new URL(location.href);
+    Object.entries(extra || {}).forEach(([k, v]) => u.searchParams.set(k, v));
+    u.searchParams.set('openExternalBrowser', '1');
+    return u.toString();
+  }
+
+  /**
+   * Discord sign-in (passkeys, two-factor) fails inside LINE / IG / FB browsers.
+   * If we're in one, explain and offer to reopen in Safari/Chrome; returns true
+   * when the caller should stop.
+   */
+  function needRealBrowser(what) {
+    const app = inAppBrowser();
+    if (!app) return false;
+    const url = externalUrl();
+    const how = isIOS
+      ? '點右上角「⋯」或分享按鈕，選「<b>在 Safari 中開啟</b>」'
+      : '點右上角「⋮」，選「<b>用瀏覽器開啟</b>」';
+    const box = document.createElement('div');
+    box.className = 'sheet-backdrop';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.innerHTML = `<div class="sheet">
+      <div class="sheet-head"><h2>請改用 ${isIOS ? 'Safari' : 'Chrome'} 開啟</h2></div>
+      <p style="margin:0 0 10px">你現在在 <b>${esc(app)}</b> 內建的瀏覽器裡。${esc(what || '連接 Discord')}時，Discord 會要求登入驗證（密碼金鑰、雙重認證），在這裡會一直顯示「發生錯誤」。</p>
+      <p style="margin:0 0 14px;line-height:1.8">${how}，再按一次就可以了。</p>
+      <div class="row">
+        ${app === 'LINE' ? '<a class="btn" data-go>用手機瀏覽器開啟</a>' : ''}
+        ${isIOS && app !== 'LINE' ? '<a class="btn" data-safari>用 Safari 開啟</a>' : ''}
+        <button type="button" class="btn secondary" data-copy>複製網址</button>
+        <button type="button" class="btn ghost" data-close>關閉</button>
+      </div>
+    </div>`;
+    document.body.appendChild(box);
+    const go = box.querySelector('[data-go]');
+    if (go) go.href = url;
+    const safari = box.querySelector('[data-safari]');
+    if (safari) safari.href = 'x-safari-' + url; // iOS 17+: opens Safari from in-app browsers
+    box.querySelector('[data-copy]').onclick = async () => {
+      try { await navigator.clipboard.writeText(url); toast('已複製，請貼到 Safari 或 Chrome 的網址列'); }
+      catch (e) { window.prompt('請複製這個網址，貼到 Safari 或 Chrome：', url); }
+    };
+    box.querySelector('[data-close]').onclick = () => box.remove();
+    box.addEventListener('click', (e) => { if (e.target === box) box.remove(); });
+    return true;
+  }
+
   // ----- "install as an app" card (home-screen web app) -----
   const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   let installPrompt = null;
@@ -233,7 +282,7 @@ window.Q = (function () {
 
   return {
     springPress,
-    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, wsUrl, isStandalone, installCard,
+    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, externalUrl, needRealBrowser, wsUrl, isStandalone, installCard,
     PALETTE, applyTheme, haptic, flash, undoBar, resizeImage,
   };
 })();

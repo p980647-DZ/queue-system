@@ -222,10 +222,19 @@
         ${openLink}`;
     } else {
       $('discord-body').innerHTML = `<p class="muted" style="margin:0 0 12px">有 Discord 的話，按下面的按鈕授權一次，就會自動加入攤位的 Discord，叫到號時在 <b>${channel}</b> 頻道 @ 你。不用加入主畫面，手機鎖定也會跳通知。</p>
-        <a class="btn" href="${BASE}/api/discord/connect?t=${encodeURIComponent(t.id)}">用 Discord 接收通知</a>
+        <a class="btn" data-dc-link href="${BASE}/api/discord/connect?t=${encodeURIComponent(t.id)}">用 Discord 接收通知</a>
         <p class="hint" style="margin:10px 0 0">Discord 帳號要先完成 Email 驗證才能連結。如果看到「您需要認證帳號」，請到 Discord App →「帳號」驗證 Email 後再按一次。</p>`;
     }
   }
+
+  // Discord sign-in fails inside LINE / IG / FB browsers: send them to the real browser first
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('[data-dc-link]');
+    if (!a || !Q.inAppBrowser()) return;
+    e.preventDefault();
+    if (ticketId && !location.search.includes('t=')) history.replaceState(null, '', Q.externalUrl({ t: ticketId }));
+    Q.needRealBrowser('用 Discord 接收通知');
+  });
 
   // back from Discord's authorise page
   const DISCORD_RESULT = {

@@ -6,6 +6,16 @@
  */
 window.CHANGELOG = [
   {
+    id: '2026-12-02',
+    date: '2026-12-02',
+    title: '從 LINE 打開也能順利連接 Discord',
+    items: [
+      '從 LINE 點開叫號台，會自動改用手機的瀏覽器開啟',
+      '在 LINE、IG、FB 裡按「連接我的 Discord 伺服器」時，會提醒你改用 Safari 或 Chrome，並提供「複製網址」按鈕',
+      '原因：Discord 的登入驗證（密碼金鑰、雙重認證）在這些 App 內建的瀏覽器裡會一直失敗',
+    ],
+  },
+  {
     id: '2026-12-01-4',
     date: '2026-12-01',
     title: '可以連接你自己的 Discord 伺服器',
