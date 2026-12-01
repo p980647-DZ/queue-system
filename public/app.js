@@ -1,9 +1,10 @@
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
-  const { BASE, toast, esc, itemsChips } = Q;
+  const { BASE, toast, esc, itemsChips, t: tr } = Q;
   const STORE_KEY = 'queue-ticket:' + (BASE || '/');
   const STATUS_TEXT = { waiting: '等待中', called: '輪到你了！', skipped: '已過號', done: '已完成' };
+  Q.setLang(Q.detectLang());
 
   // ----- LINE / Instagram / Facebook in-app browsers can't receive notifications -----
   const inApp = Q.inAppBrowser();
@@ -14,8 +15,8 @@
     return;
   }
   if (inApp) {
-    const how = Q.isIOS ? '點右上角「⋯」或分享按鈕，選擇「<b>在 Safari 中開啟</b>」' : '點右上角「⋮」，選擇「<b>用瀏覽器開啟</b>」';
-    $('inapp').innerHTML = `⚠️ 你正在 ${inApp} 內建的瀏覽器裡，<b>這裡收不到叫號通知</b>。<br />請${how}。號碼牌會跟著一起帶過去。`;
+    const how = Q.isIOS ? tr('點右上角「⋯」或分享按鈕，選擇「<b>在 Safari 中開啟</b>」') : tr('點右上角「⋮」，選擇「<b>用瀏覽器開啟</b>」');
+    $('inapp').innerHTML = tr('⚠️ 你正在 {app} 內建的瀏覽器裡，<b>這裡收不到叫號通知</b>。<br />請{how}。號碼牌會跟著一起帶過去。', { app: inApp, how });
     $('inapp').classList.remove('hidden');
   }
 
@@ -39,7 +40,7 @@
       body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || '連線失敗'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(tr(data.error || '連線失敗')), { status: res.status });
     return data;
   }
 
@@ -79,8 +80,8 @@
       .map((name) => {
         const n = picked[name] || 0;
         return `<div class="pick-row ${n ? 'on' : ''}"><span class="name">${esc(name)}</span>
-          <span class="stepper"><button type="button" data-item="${esc(name)}" data-d="-1" aria-label="減少">−</button>
-          <b>${n}</b><button type="button" class="plus" data-item="${esc(name)}" data-d="1" aria-label="增加">＋</button></span></div>`;
+          <span class="stepper"><button type="button" data-item="${esc(name)}" data-d="-1" aria-label="${tr('減少')}">−</button>
+          <b>${n}</b><button type="button" class="plus" data-item="${esc(name)}" data-d="1" aria-label="${tr('增加')}">＋</button></span></div>`;
       })
       .join('');
   }
@@ -114,14 +115,15 @@
     applyLook(config.themeColor, config.logo);
     $('booth').textContent = config.boothName;
     document.title = config.boothName;
-    document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = config.notifyAhead));
+    $('rule-ahead').innerHTML = tr('按照網頁顯示的時間，等待人數剩 <em>「{n} 組」</em>的時候，返回現場排隊', { n: config.notifyAhead });
     $('take-serving').textContent = config.nowServing || '—';
-    $('take-waiting').textContent = config.waiting;
-    $('take-eta').textContent = Math.round(config.waiting * config.minutesPerGroup);
+    const etaMin = Math.round(config.waiting * config.minutesPerGroup);
+    $('take-status').innerHTML = tr('目前等待 <b>{w}</b> 組，預估約 <b>{m}</b> 分鐘', { w: config.waiting, m: etaMin })
+      + (etaMin > 0 ? tr('（約 {time}）', { time: Q.clock(Date.now() + etaMin * 60000) }) : '');
 
     let msg = '';
-    if (config.paused) msg = '目前暫停取號，請洽現場工作人員。';
-    else if (config.joinMode === 'rotating' && !joinKey) msg = '📱 取號請掃描攤位現場工作人員出示的 QR code（QR code 會定時更換）。這個頁面可以查看目前的叫號進度。';
+    if (config.paused) msg = tr('目前暫停取號，請洽現場工作人員。');
+    else if (config.joinMode === 'rotating' && !joinKey) msg = tr('📱 取號請掃描攤位現場工作人員出示的 QR code（QR code 會定時更換）。這個頁面可以查看目前的叫號進度。');
     $('join-msg').textContent = msg;
     $('join-msg').classList.toggle('hidden', !msg);
     $('join-form').classList.toggle('hidden', Boolean(msg));
@@ -136,19 +138,22 @@
 
   // ----- ticket screen -----
   function renderTicket(t) {
+    lastTicket = t;
     $('take').classList.add('hidden');
     $('ticket').classList.remove('hidden');
     $('brand').classList.add('hidden'); // the ticket carries the booth name + logo
     applyLook(t.themeColor, t.logo);
     $('t-booth').textContent = t.boothName;
-    $('t-time').textContent = new Date(t.createdAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' 取號';
-    document.title = `${t.number} 號 - ${t.boothName}`;
+    $('t-time').textContent = tr('{time} 取號', { time: Q.clock(t.createdAt) });
+    document.title = tr('{n} 號', { n: t.number }) + ` - ${t.boothName}`;
     $('my-number').textContent = t.number;
     $('my-code').textContent = t.code || '----';
     $('my-items').innerHTML = itemsChips(t.items);
     $('now-serving').textContent = t.nowServing || '—';
     $('ahead').textContent = t.ahead;
     $('eta').textContent = t.estimatedMinutes;
+    // a concrete clock time is easier to plan around than "15 minutes"
+    $('eta-at').textContent = t.estimatedMinutes > 0 ? tr('約 {time} 輪到你', { time: Q.clock(Date.now() + t.estimatedMinutes * 60000) }) : '';
 
     // progress: how far along since taking the number
     const total = Math.max(t.aheadAtJoin ?? t.ahead, t.ahead);
@@ -156,22 +161,22 @@
     $('bar').style.width = pct + '%';
     $('bar').classList.toggle('near', t.ahead <= t.notifyAhead);
     $('bar-track').setAttribute('aria-valuenow', String(pct));
-    $('bar-label').textContent = t.ahead === 0 ? '下一位就是你' : t.ahead <= t.notifyAhead ? '快輪到你了，請返回現場' : total > t.ahead ? `已前進 ${total - t.ahead} 組` : '';
+    $('bar-label').textContent = t.ahead === 0 ? tr('下一位就是你') : t.ahead <= t.notifyAhead ? tr('快輪到你了，請返回現場') : total > t.ahead ? tr('已前進 {n} 組', { n: total - t.ahead }) : '';
 
     const badge = $('status-badge');
-    badge.textContent = STATUS_TEXT[t.status] || t.status;
+    badge.textContent = tr(STATUS_TEXT[t.status] || t.status);
     badge.className = 'badge ' + t.status;
     $('ticket-card').classList.toggle('called', t.status === 'called');
     $('stats-card').classList.toggle('hidden', t.status !== 'waiting');
 
     let msg = '';
     if (t.status === 'waiting') {
-      if (t.ahead === 0) msg = '下一位就是你，請立即返回現場！';
-      else if (t.ahead <= t.notifyAhead) msg = `前面剩 ${t.ahead} 組，請返回現場排隊`;
-      else msg = `前面剩 ${t.notifyAhead} 組時會通知你，可先離開逛逛`;
-    } else if (t.status === 'called') msg = '請回到攤位，出示此頁面號碼';
-    else if (t.status === 'skipped') msg = '已過號，請直接回到現場找小幫手安排';
-    else if (t.status === 'done') msg = '感謝你的光臨！';
+      if (t.ahead === 0) msg = tr('下一位就是你，請立即返回現場！');
+      else if (t.ahead <= t.notifyAhead) msg = tr('前面剩 {n} 組，請返回現場排隊', { n: t.ahead });
+      else msg = tr('前面剩 {n} 組時會通知你，可先離開逛逛', { n: t.notifyAhead });
+    } else if (t.status === 'called') msg = tr('請回到攤位，出示此頁面號碼');
+    else if (t.status === 'skipped') msg = tr('已過號，請直接回到現場找小幫手安排');
+    else if (t.status === 'done') msg = tr('感謝你的光臨！');
     $('status-msg').textContent = msg;
 
     const finished = t.status === 'done';
@@ -185,7 +190,7 @@
         b.className = 'btn secondary';
         b.style.margin = '0 18px 16px';
         b.style.width = 'calc(100% - 36px)';
-        b.textContent = '重新取號';
+        b.textContent = tr('重新取號');
         b.onclick = () => {
           history.replaceState(null, '', BASE + '/');
           ticketId = null;
@@ -200,12 +205,13 @@
     if (lastStatus && lastStatus !== 'called' && t.status === 'called') {
       alertBeep();
       if (document.visibilityState !== 'visible' && swReg && Notification.permission === 'granted') {
-        swReg.showNotification(`輪到你了！${t.number} 號`, { body: '請回到攤位出示此頁面號碼', tag: 'called-' + t.id });
+        swReg.showNotification(tr('輪到你了！{n} 號', { n: t.number }), { body: tr('請回到攤位，出示此頁面號碼'), tag: 'called-' + t.id });
       }
     }
     lastStatus = t.status;
     renderNotify(t);
     renderDiscord(t);
+    syncTicketLang();
   }
 
   // ----- Discord: link once, then get @mentioned in the booth's channel -----
@@ -214,16 +220,16 @@
     const on = config && config.discord && config.discord.enabled && t.status !== 'done';
     card.classList.toggle('hidden', !on);
     if (!on) return;
-    const channel = t.discordChannel ? `#${esc(t.discordChannel)}` : '攤位頻道';
-    const openLink = t.discordChannelUrl ? `<a class="btn secondary" href="${esc(t.discordChannelUrl)}" target="_blank" rel="noopener">打開 Discord 頻道</a>` : '';
+    const channel = t.discordChannel ? `#${esc(t.discordChannel)}` : tr('攤位頻道');
+    const openLink = t.discordChannelUrl ? `<a class="btn secondary" href="${esc(t.discordChannelUrl)}" target="_blank" rel="noopener">${tr('打開 Discord 頻道')}</a>` : '';
     if (t.hasDiscord) {
-      $('discord-body').innerHTML = `<p style="margin:0 0 12px">✅ 已連結 Discord${t.discordName ? `（${esc(t.discordName)}）` : ''}。</p>
-        <p class="muted" style="margin:0 0 12px">快輪到你和叫到號時，會在 <b>${channel}</b> 頻道 @ 你，手機鎖定也會跳通知。請不要把這個 Discord 伺服器設成靜音。</p>
+      $('discord-body').innerHTML = `<p style="margin:0 0 12px">${tr('✅ 已連結 Discord')}${t.discordName ? `（${esc(t.discordName)}）` : ''}</p>
+        <p class="muted" style="margin:0 0 12px">${tr('快輪到你和叫到號時，會在 <b>{ch}</b> 頻道 @ 你，手機鎖定也會跳通知。請不要把這個 Discord 伺服器設成靜音。', { ch: channel })}</p>
         ${openLink}`;
     } else {
-      $('discord-body').innerHTML = `<p class="muted" style="margin:0 0 12px">有 Discord 的話，按下面的按鈕授權一次，就會自動加入攤位的 Discord，叫到號時在 <b>${channel}</b> 頻道 @ 你。不用加入主畫面，手機鎖定也會跳通知。</p>
-        <a class="btn" data-dc-link href="${BASE}/api/discord/connect?t=${encodeURIComponent(t.id)}">用 Discord 接收通知</a>
-        <p class="hint" style="margin:10px 0 0">Discord 帳號要先完成 Email 驗證才能連結。如果看到「您需要認證帳號」，請到 Discord App →「帳號」驗證 Email 後再按一次。</p>`;
+      $('discord-body').innerHTML = `<p class="muted" style="margin:0 0 12px">${tr('有 Discord 的話，按下面的按鈕授權一次，就會自動加入攤位的 Discord，叫到號時在 <b>{ch}</b> 頻道 @ 你。不用加入主畫面，手機鎖定也會跳通知。', { ch: channel })}</p>
+        <a class="btn" data-dc-link href="${BASE}/api/discord/connect?t=${encodeURIComponent(t.id)}">${tr('用 Discord 接收通知')}</a>
+        <p class="hint" style="margin:10px 0 0">${tr('Discord 帳號要先完成 Email 驗證才能連結。如果看到「您需要認證帳號」，請到 Discord App →「帳號」驗證 Email 後再按一次。')}</p>`;
     }
   }
 
@@ -247,7 +253,7 @@
   if (params.get('discord')) {
     const r = params.get('discord');
     const why = params.get('why');
-    setTimeout(() => toast((DISCORD_RESULT[r] || DISCORD_RESULT.fail) + (r === 'fail' && why ? `（代碼 ${why}）` : '')), 600);
+    setTimeout(() => toast(tr(DISCORD_RESULT[r] || DISCORD_RESULT.fail) + (r === 'fail' && why ? ` (${why})` : '')), 600);
     if (r === 'ok') Q.haptic([20, 40, 20]);
   }
 
@@ -257,31 +263,31 @@
     $('ios-hint').classList.add('hidden');
     if (inApp) {
       btn.classList.add('hidden');
-      msg.textContent = `${inApp} 內建瀏覽器收不到通知，請依頁面最上方的說明改用手機瀏覽器開啟。`;
+      msg.textContent = tr('{app} 內建瀏覽器收不到通知，請依頁面最上方的說明改用手機瀏覽器開啟。', { app: inApp });
       return;
     }
     if (!pushSupported) {
       btn.classList.add('hidden');
       if (Q.isIOS && !isStandalone) {
-        msg.textContent = '此頁開著時有聲音和震動提醒；想鎖定手機也收到通知，請依下列步驟操作。';
+        msg.textContent = tr('此頁開著時有聲音和震動提醒；想鎖定手機也收到通知，請依下列步驟操作。');
         $('ios-hint').classList.remove('hidden');
       } else {
-        msg.textContent = '此瀏覽器不支援推播通知，請保持此頁開啟（會有聲音和震動提醒），或定時回來查看。';
+        msg.textContent = tr('此瀏覽器不支援推播通知，請保持此頁開啟（會有聲音和震動提醒），或定時回來查看。');
       }
       return;
     }
     btn.classList.remove('hidden');
     if (Notification.permission === 'denied') {
-      msg.textContent = '通知已被封鎖，請到手機設定允許此網站的通知。';
+      msg.textContent = tr('通知已被封鎖，請到手機設定允許此網站的通知。');
       btn.classList.add('hidden');
     } else if (t.hasPush && Notification.permission === 'granted') {
-      msg.textContent = '✅ 通知已開啟，可以安心離開，輪到你時手機會跳出通知。';
-      btn.textContent = '傳送測試通知';
+      msg.textContent = tr('✅ 通知已開啟，可以安心離開，輪到你時手機會跳出通知。');
+      btn.textContent = tr('傳送測試通知');
       btn.className = 'btn secondary';
       btn.dataset.mode = 'test';
     } else {
-      msg.textContent = '開啟通知後，即使離開攤位、手機鎖定，輪到你時也會跳出通知。';
-      btn.textContent = '開啟通知';
+      msg.textContent = tr('開啟通知後，即使離開攤位、手機鎖定，輪到你時也會跳出通知。');
+      btn.textContent = tr('開啟通知');
       btn.className = 'btn';
       btn.dataset.mode = 'enable';
     }
@@ -295,17 +301,17 @@
         config = await api('/api/config');
         renderTake();
       }
-      $('conn').textContent = '';
+      Q.connStatus(true);
     } catch (err) {
       if (err.status === 404 && ticketId) {
         store.set(null);
         ticketId = null;
         history.replaceState(null, '', BASE + '/');
-        toast('找不到號碼牌，請重新取號');
+        toast(tr('找不到號碼牌，請重新取號'));
         await refresh();
         return connectLive();
       }
-      $('conn').textContent = '⚠️ 連線中斷，重新連線中…';
+      if (!err.status) Q.connStatus(false);
     }
   }
 
@@ -326,11 +332,11 @@
 
   $('btn-take').onclick = async () => {
     const items = Object.entries(picked).filter(([, q]) => q > 0).map(([name, qty]) => ({ name, qty }));
-    if (config.itemsRequired && (config.items || []).length && !items.length) return toast('請先選擇購買的服務項目');
+    if (config.itemsRequired && (config.items || []).length && !items.length) return toast(tr('請先選擇購買的服務項目'));
     const btn = $('btn-take');
     btn.disabled = true;
     try {
-      const t = await api('/api/tickets', { method: 'POST', body: { existingId: store.get(), items, k: joinKey } });
+      const t = await api('/api/tickets', { method: 'POST', body: { existingId: store.get(), items, k: joinKey, lang: Q.getLang() } });
       setTicket(t.id);
       if (reloadForHomeScreen(t.id)) return;
       renderTicket(t);
@@ -351,14 +357,14 @@
       lastStatus = null;
       renderTicket(t);
       connectLive();
-      toast(`已找回 ${t.number} 號`);
+      toast(tr('已找回 {n} 號', { n: t.number }));
     } catch (err) {
       toast(err.message);
     }
   };
 
   $('btn-cancel').onclick = async () => {
-    if (!confirm('確定要取消排隊嗎？取消後號碼將失效。')) return;
+    if (!confirm(tr('確定要取消排隊嗎？取消後號碼將失效。'))) return;
     await api('/api/tickets/' + encodeURIComponent(ticketId) + '/cancel', { method: 'POST' });
     refresh();
   };
@@ -373,14 +379,14 @@
     const btn = $('btn-notify');
     if (btn.dataset.mode === 'test') {
       const r = await api('/api/tickets/' + encodeURIComponent(ticketId) + '/test-push', { method: 'POST' });
-      toast(r.ok ? '已送出測試通知' : '測試失敗，請重新開啟通知');
+      toast(tr(r.ok ? '已送出測試通知' : '測試失敗，請重新開啟通知'));
       if (!r.ok) refresh();
       return;
     }
     btn.disabled = true;
     try {
       const perm = await Notification.requestPermission();
-      if (perm !== 'granted') throw new Error('未允許通知');
+      if (perm !== 'granted') throw new Error(tr('未允許通知'));
       swReg = swReg || (await navigator.serviceWorker.register('/sw.js'));
       await navigator.serviceWorker.ready;
       if (!config) config = await api('/api/config');
@@ -388,10 +394,10 @@
       if (!sub) {
         sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.vapidPublicKey) });
       }
-      await api('/api/tickets/' + encodeURIComponent(ticketId) + '/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
-      toast('通知已開啟 ✅');
+      await api('/api/tickets/' + encodeURIComponent(ticketId) + '/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), lang: Q.getLang() } });
+      toast(tr('通知已開啟 ✅'));
     } catch (err) {
-      toast('開啟通知失敗：' + err.message);
+      toast(tr('開啟通知失敗：') + err.message);
     } finally {
       btn.disabled = false;
       refresh();
@@ -415,10 +421,10 @@
     if (ws) { ws.onclose = null; ws.close(); }
     wsFor = target;
     ws = new WebSocket(Q.wsUrl(target ? 't=' + encodeURIComponent(target) : ''));
-    ws.onopen = () => { retry = 1000; $('conn').textContent = ''; };
+    ws.onopen = () => { retry = 1000; Q.connStatus(true); };
     ws.onmessage = (e) => { if (e.data !== 'pong') try { onLive(JSON.parse(e.data)); } catch (err) {} };
     ws.onclose = () => {
-      $('conn').textContent = '⚠️ 連線中斷，重新連線中…';
+      Q.connStatus(false);
       setTimeout(connectLive, retry);
       retry = Math.min(retry * 2, 30000);
     };
@@ -430,6 +436,30 @@
   });
 
   Q.springPress();
+  window.addEventListener('offline', () => Q.connStatus(false));
+  window.addEventListener('online', () => { refresh(); connectLive(); });
+
+  // ----- language switch -----
+  let lastTicket = null;
+  function markLang() {
+    document.querySelectorAll('#lang-switch button').forEach((b) => b.classList.toggle('on', b.dataset.lang === Q.getLang()));
+  }
+  function syncTicketLang() {
+    if (ticketId && lastTicket && lastTicket.lang !== Q.getLang()) {
+      lastTicket.lang = Q.getLang();
+      api('/api/tickets/' + encodeURIComponent(ticketId) + '/lang', { method: 'POST', body: { lang: Q.getLang() } }).catch(() => {});
+    }
+  }
+  $('lang-switch').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-lang]');
+    if (!b) return;
+    Q.setLang(b.dataset.lang, true);
+    markLang();
+    if (lastTicket) renderTicket(lastTicket);
+    else if (config) renderTake();
+    syncTicketLang();
+  });
+  markLang();
 
   // ----- boot -----
   (async function init() {

@@ -37,6 +37,44 @@ const LOGO_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 export const itemsText = (items) =>
   (items || []).map((i) => (i.qty > 1 ? `${i.name}×${i.qty}` : i.name)).join('、');
 
+/** Push / Discord texts in the language the guest picked on the ticket page. */
+const PUSH_TEXT = {
+  zh: {
+    called: (n) => `輪到你了！${n} 號`,
+    calledBody: (items, booth) => (items ? `項目：${items}\n` : '') + `請回到「${booth}」並出示此頁面號碼`,
+    skipped: (n) => `${n} 號已過號`,
+    skippedBody: () => '請直接回到現場，找小幫手安排。',
+    near: (n) => `快輪到你了（${n} 號）`,
+    nearBody: (idx) => (idx === 0 ? '下一位就是你，請立即返回現場排隊！' : `前面還有 ${idx} 組，請返回現場排隊。`),
+    test: () => '通知測試成功 ✅',
+    testBody: (n) => `叫到 ${n} 號時會像這樣通知你`,
+  },
+  en: {
+    called: (n) => `It's your turn! No. ${n}`,
+    calledBody: (items, booth) => (items ? `Items: ${items}\n` : '') + `Please come back to "${booth}" and show your number.`,
+    skipped: (n) => `No. ${n} was skipped`,
+    skippedBody: () => 'Please come back and ask our staff for help.',
+    near: (n) => `Almost your turn (No. ${n})`,
+    nearBody: (idx) => (idx === 0 ? "You're next! Please come back now." : `${idx} group(s) ahead of you. Please head back to the booth.`),
+    test: () => 'Test notification ✅',
+    testBody: (n) => `You'll be notified like this when No. ${n} is called.`,
+  },
+  ja: {
+    called: (n) => `順番が来ました！${n} 番`,
+    calledBody: (items, booth) => (items ? `内容：${items}\n` : '') + `「${booth}」に戻り、この画面の番号を見せてください。`,
+    skipped: (n) => `${n} 番は順番を過ぎました`,
+    skippedBody: () => 'ブースに戻ってスタッフにお声がけください。',
+    near: (n) => `まもなく順番です（${n} 番）`,
+    nearBody: (idx) => (idx === 0 ? '次があなたの番です。すぐにお戻りください！' : `あと ${idx} 組です。ブースにお戻りください。`),
+    test: () => '通知テスト成功 ✅',
+    testBody: (n) => `${n} 番が呼ばれると、このように通知されます。`,
+  },
+};
+const LANGS = new Set(Object.keys(PUSH_TEXT));
+const textFor = (t) => PUSH_TEXT[t.lang] || PUSH_TEXT.zh;
+const HISTORY_KEEP = 30;
+const utcDay = () => new Date().toISOString().slice(0, 10); // Cloudflare's free quota resets at 00:00 UTC
+
 export class QueueDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -52,7 +90,21 @@ export class QueueDO extends DurableObject {
       for (const t of (await ctx.storage.list({ prefix: 't:' })).values()) this.tickets.set(t.id, t);
       this.auth = (await ctx.storage.get('auth')) || null;
       this.vapid = (await ctx.storage.get('vapid')) || null;
+      this.usage = (await ctx.storage.get('usage')) || null;
     });
+  }
+
+  // ---------- usage estimate (shown on the platform page) ----------
+  /** kind: 'ext' (request through the Worker), 'page' (a page load), 'internal', 'ws' (socket message). */
+  count(kind) {
+    const day = utcDay();
+    if (!this.usage || this.usage.day !== day) this.usage = { day, ext: 0, page: 0, internal: 0, ws: 0, n: 0 };
+    this.usage[kind]++;
+    if (++this.usage.n % 20 === 0) this.ctx.waitUntil(this.ctx.storage.put('usage', this.usage));
+  }
+  usageToday() {
+    const u = this.usage && this.usage.day === utcDay() ? this.usage : { ext: 0, page: 0, internal: 0, ws: 0 };
+    return { day: utcDay(), worker: u.ext + u.page, durable: u.ext + u.internal + Math.ceil(u.ws / 20) };
   }
 
   // ---------- identity ----------
@@ -135,6 +187,7 @@ export class QueueDO extends DurableObject {
       discordChannel: this.meta.discordChannelName || null,
       discordChannelUrl: this.discordChannelUrl,
       discordDmOk: t.discordDmOk !== false,
+      lang: t.lang || 'zh',
       nowServing: this.meta.nowServing,
       notifyAhead: this.meta.notifyAhead,
       boothName: this.meta.boothName,
@@ -268,10 +321,10 @@ export class QueueDO extends DurableObject {
     return `${this.base}/?t=${t.id}`;
   }
   notifyCalled(t) {
-    const items = itemsText(t.items);
+    const L = textFor(t);
     return this.push(t, {
-      title: `輪到你了！${t.number} 號`,
-      body: (items ? `項目：${items}\n` : '') + `請回到「${this.meta.boothName}」並出示此頁面號碼`,
+      title: L.called(t.number),
+      body: L.calledBody(itemsText(t.items), this.meta.boothName),
       tag: `called-${t.id}`,
       url: this.ticketUrl(t),
       requireInteraction: true,
@@ -280,8 +333,8 @@ export class QueueDO extends DurableObject {
   notifySkipped(t) {
     if (!t.discordUserId) this.ctx.waitUntil(this.channelPost(`⏭ ${this.meta.boothName} ${t.number} 號過號`));
     return this.push(t, {
-      title: `${t.number} 號已過號`,
-      body: '請直接回到現場，找小幫手安排。',
+      title: textFor(t).skipped(t.number),
+      body: textFor(t).skippedBody(),
       tag: `skip-${t.id}`,
       url: this.ticketUrl(t),
     });
@@ -294,8 +347,8 @@ export class QueueDO extends DurableObject {
         jobs.push(this.saveTicket(t));
         jobs.push(
           this.push(t, {
-            title: `快輪到你了（${t.number} 號）`,
-            body: idx === 0 ? '下一位就是你，請立即返回現場排隊！' : `前面還有 ${idx} 組，請返回現場排隊。`,
+            title: textFor(t).near(t.number),
+            body: textFor(t).nearBody(idx),
             tag: `near-${t.id}`,
             url: this.ticketUrl(t),
           })
@@ -366,6 +419,7 @@ export class QueueDO extends DurableObject {
 
   // ---------- WebSocket (hibernation API) ----------
   async webSocketMessage(ws, msg) {
+    this.count('ws');
     if (msg === 'ping') ws.send('pong');
   }
   async webSocketClose(ws, code) {
@@ -378,7 +432,13 @@ export class QueueDO extends DurableObject {
     const path = url.pathname;
     const method = request.method;
 
-    if (path.startsWith('/_internal/')) return this.internal(path.slice(11), await readJson(request));
+    if (path.startsWith('/_internal/')) {
+      this.count('internal');
+      return this.internal(path.slice(11), await readJson(request));
+    }
+    this.count('ext');
+    // the guest / owner page itself also went through the Worker before calling us
+    if ((path === '/api/config' || path === '/api/admin/status') && method === 'GET') this.count('page');
     const addressedAs = request.headers.get('x-booth');
     // a booth that was never created on the platform (or was deleted) does not exist
     if (addressedAs !== 'main' && !this.meta.initialized) return err('找不到這個攤位', 404);
@@ -406,7 +466,7 @@ export class QueueDO extends DurableObject {
     if (path === '/api/tickets' && method === 'POST') return this.takeTicket(body);
     if (path === '/api/recover' && method === 'POST') return this.recover(body);
 
-    const m = path.match(/^\/api\/tickets\/([\w-]+)(?:\/(subscribe|test-push|cancel))?$/);
+    const m = path.match(/^\/api\/tickets\/([\w-]+)(?:\/(subscribe|test-push|cancel|lang))?$/);
     if (m) {
       const t = this.tickets.get(m[1]);
       if (!t) return err('找不到這張號碼牌', 404);
@@ -419,13 +479,20 @@ export class QueueDO extends DurableObject {
           return err('訂閱資料格式錯誤', 400);
         }
         t.pushSub = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
+        if (LANGS.has(body.lang)) t.lang = body.lang;
         await this.saveTicket(t);
         this.broadcast();
         return json({ ok: true });
       }
       if (action === 'test-push') {
-        const ok = await this.push(t, { title: '通知測試成功 ✅', body: `叫到 ${t.number} 號時會像這樣通知你`, tag: `test-${t.id}` });
+        const ok = await this.push(t, { title: textFor(t).test(), body: textFor(t).testBody(t.number), tag: `test-${t.id}` });
         return json({ ok });
+      }
+      if (action === 'lang') {
+        if (!LANGS.has(body.lang)) return err('Unsupported language', 400);
+        t.lang = body.lang;
+        await this.saveTicket(t);
+        return json({ ok: true });
       }
       if (action === 'cancel') {
         if (t.status !== 'done') this.meta.doneCount++;
@@ -538,6 +605,7 @@ export class QueueDO extends DurableObject {
       createdAt: Date.now(),
       pushSub: null,
       notifiedNear: false,
+      lang: LANGS.has(body.lang) ? body.lang : 'zh',
     };
     this.tickets.set(t.id, t);
     t.aheadAtJoin = this.aheadOf(t);
@@ -582,11 +650,19 @@ export class QueueDO extends DurableObject {
       const { token, expiresAt } = await this.joinToken(0);
       return json({ joinMode: this.meta.joinMode, token: this.meta.joinMode === 'rotating' ? token : null, expiresAt, rotateMinutes: this.meta.rotateMinutes });
     }
-    if (path === '/export') {
-      const tickets = [...this.tickets.values()]
-        .sort((a, b) => a.number - b.number)
-        .map(({ pushSub, discordUserId, discordName, ...t }) => ({ ...t, hasPush: Boolean(pushSub), hasDiscord: Boolean(discordUserId) }));
-      return json({ boothName: this.meta.boothName, exportedAt: Date.now(), tickets });
+    if (path === '/export') return json(this.exportData());
+    if (path === '/history' && method === 'GET') {
+      const list = [...(await this.ctx.storage.list({ prefix: 'h:' })).values()]
+        .map((h) => ({ id: h.id, at: h.exportedAt, firstAt: h.firstAt, count: h.tickets.filter((t) => !t.cancelled).length, served: h.tickets.filter((t) => t.status === 'done' && !t.cancelled).length }))
+        .sort((a, b) => b.at - a.at);
+      return json({ history: list });
+    }
+    const hm = path.match(/^\/history\/(\d+)(\/delete)?$/);
+    if (hm) {
+      const key = 'h:' + hm[1];
+      if (hm[2] && method === 'POST') { await this.ctx.storage.delete(key); return json({ ok: true }); }
+      const h = await this.ctx.storage.get(key);
+      return h ? json(h) : err('找不到這筆紀錄', 404);
     }
     if (method !== 'POST') return err('Method not allowed', 405);
 
@@ -643,7 +719,29 @@ export class QueueDO extends DurableObject {
       return ok ? json({ ok }) : err('傳送失敗，請聯絡平台管理者確認機器人能在這個頻道發言', 502);
     }
 
+    if (path === '/push-test') {
+      // 開攤前檢查: send a real push to the owner's own phone
+      const sub = body.subscription;
+      if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) return err('訂閱資料格式錯誤', 400);
+      try {
+        const r = await sendWebPush(sub, { title: '推播測試成功 ✅', body: `${this.meta.boothName}：來賓被叫到號時，會收到像這樣的通知`, tag: 'owner-test', url: `${this.base}/admin` }, await this.getVapid());
+        return r.ok ? json({ ok: true }) : err(`推播服務回應錯誤（${r.status}）`, 502);
+      } catch (e) {
+        return err('推播傳送失敗：' + e.message, 502);
+      }
+    }
+
     if (path === '/reset') {
+      // keep today's numbers as a history entry before clearing
+      if (this.tickets.size) {
+        const snap = this.exportData();
+        snap.id = String(snap.exportedAt);
+        snap.firstAt = Math.min(...snap.tickets.map((t) => t.createdAt));
+        if (snap.tickets.length > 3000) snap.tickets = snap.tickets.slice(-3000);
+        await this.ctx.storage.put('h:' + snap.id, snap);
+        const keys = [...(await this.ctx.storage.list({ prefix: 'h:' })).keys()].sort();
+        if (keys.length > HISTORY_KEEP) await this.ctx.storage.delete(keys.slice(0, keys.length - HISTORY_KEEP));
+      }
       const keep = Object.fromEntries(
         ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook', 'themeColor', 'logoVersion', 'discordGuildId', 'discordChannelId', 'discordChannelName', 'discordGuildName', 'discordSource']
           .filter((k) => k in this.meta)
@@ -656,6 +754,13 @@ export class QueueDO extends DurableObject {
       return json(this.adminState());
     }
     return err('Not found', 404);
+  }
+
+  exportData() {
+    const tickets = [...this.tickets.values()]
+      .sort((a, b) => a.number - b.number)
+      .map(({ pushSub, discordUserId, discordName, ...t }) => ({ ...t, hasPush: Boolean(pushSub), hasDiscord: Boolean(discordUserId) }));
+    return { boothName: this.meta.boothName, exportedAt: Date.now(), tickets };
   }
 
   // ---------- the stall owner's own Discord server ----------
@@ -839,6 +944,8 @@ export class QueueDO extends DurableObject {
         waiting: this.waiting().length,
         nowServing: this.meta.nowServing,
         issued: this.meta.nextNumber - 1,
+        today: body.since ? [...this.tickets.values()].filter((t) => t.createdAt >= body.since && !t.cancelled).length : undefined,
+        usage: this.usageToday(),
         pinConfigured: this.pinConfigured(),
         themeColor: this.meta.themeColor,
         logo: this.logoUrl,

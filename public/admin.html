@@ -103,6 +103,17 @@
       <div class="card hidden" id="install-card"></div>
 
       <div class="card">
+        <details id="check">
+          <summary>🩺 開攤前檢查</summary>
+          <div style="margin-top:12px">
+            <p class="muted" style="margin:0 0 10px">開攤前按一下，確認網路、通知和 Discord 都正常，有問題會告訴你怎麼處理。</p>
+            <ul class="check-list" id="check-list"></ul>
+            <button type="button" class="btn" id="btn-check">開始檢查</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
         <details id="stats">
           <summary>📊 今日統計與匯出</summary>
           <div style="margin-top:12px" id="stats-body"><p class="muted">載入中…</p></div>
@@ -110,6 +121,10 @@
             <button class="btn secondary" id="btn-stats">更新統計</button>
             <button class="btn" id="btn-csv">下載 Excel 表格（CSV）</button>
           </div>
+          <hr class="sep" />
+          <h3 style="margin:0 0 4px">📅 歷史紀錄</h3>
+          <p class="hint" style="margin:0 0 6px">每次「清空所有號碼」前，系統會自動把當時的資料存在這裡（保留最近 30 次）。</p>
+          <div id="history"><p class="muted">載入中…</p></div>
         </details>
       </div>
 
@@ -196,7 +211,7 @@
               <button class="btn ghost" id="btn-logout">登出</button>
               <button class="btn ghost" id="btn-reset" style="color:#b00">清空所有號碼（重置）</button>
             </div>
-            <p class="hint" style="margin-top:8px">重置前請先到「今日統計」下載表格，重置後統計資料會一起清空。</p>
+            <p class="hint" style="margin-top:8px">清空前會自動保存到「📊 今日統計 → 歷史紀錄」，之後還能查看和下載。</p>
           </div>
     </div>
   </div>

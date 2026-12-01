@@ -17,12 +17,19 @@
 
   const savePin = (v) => { try { v ? localStorage.setItem(PIN_KEY, v) : localStorage.removeItem(PIN_KEY); if (!BASE) localStorage.removeItem('queue-admin-pin'); } catch (e) {} };
 
+  const DOWN_TEXT = '⚠️ 網路中斷，重新連線中…（現在叫號，來賓可能收不到）';
   async function api(path, body) {
-    const res = await fetch(BASE + '/api/admin' + path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    let res;
+    try {
+      res = await fetch(BASE + '/api/admin' + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e) {
+      Q.connStatus(false, DOWN_TEXT);
+      throw new Error('網路中斷，請確認手機網路後再試一次');
+    }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) { pin = ''; savePin(''); showLogin(); throw new Error('密碼錯誤'); }
     if (!res.ok) throw new Error(data.error || '操作失敗');
@@ -297,9 +304,47 @@
   async function loadStats() {
     try {
       exportData = await api('/export');
+      viewing = null;
       renderStats(exportData.tickets);
     } catch (e) { toast(e.message); }
+    loadHistory();
   }
+
+  // ----- history: saved automatically before each reset -----
+  let viewing = null; // history entry being viewed instead of today
+  const fmtDay = (ms) => new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  async function loadHistory() {
+    try {
+      const { history } = await api('/history');
+      $('history').innerHTML = history.length
+        ? history.map((h) => `<div class="hist-row" data-id="${esc(h.id)}">
+            <div class="tx"><b>${fmtDay(h.firstAt || h.at)} – ${fmtDay(h.at)}</b><div class="muted" style="font-size:0.9rem">取號 ${h.count} 組 · 完成 ${h.served} 組</div></div>
+            <button type="button" class="btn small secondary" data-h="view">查看</button>
+            <button type="button" class="btn small ghost" data-h="csv">下載</button>
+            <button type="button" class="btn small ghost" data-h="del" aria-label="刪除" style="color:var(--danger)">✕</button>
+          </div>`).join('')
+        : '<p class="muted">還沒有紀錄。</p>';
+    } catch (e) { $('history').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  }
+  $('history').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-h]');
+    if (!b) return;
+    const id = b.closest('.hist-row').dataset.id;
+    try {
+      if (b.dataset.h === 'del') {
+        if (!confirm('確定要刪除這筆歷史紀錄嗎？')) return;
+        await api(`/history/${id}/delete`, {});
+        return loadHistory();
+      }
+      const h = await api(`/history/${id}`);
+      if (b.dataset.h === 'csv') return downloadCsv(h, h.firstAt || h.exportedAt);
+      viewing = h;
+      renderStats(h.tickets);
+      $('stats-body').insertAdjacentHTML('afterbegin', `<p style="margin:0 0 10px;font-weight:700">📅 ${fmtDay(h.firstAt || h.exportedAt)} – ${fmtDay(h.exportedAt)} 的統計　<button type="button" class="btn small ghost" id="btn-today">回到今天</button></p>`);
+      $('btn-today').onclick = loadStats;
+      $('stats-body').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) { toast(err.message); }
+  });
   function bars(entries) {
     const max = Math.max(1, ...entries.map(([, n]) => n));
     return `<div class="bars">${entries.map(([k, n]) => `<div class="bar"><span class="k">${esc(k)}</span><span class="track"><span class="fill" style="width:${(n / max) * 100}%;display:block"></span></span><span class="n">${n}</span></div>`).join('')}</div>`;
@@ -331,25 +376,29 @@
 
   const STATUS_TEXT = { waiting: '等待中', called: '已叫號', skipped: '過號', done: '完成' };
   $('btn-csv').onclick = async () => {
+    if (viewing) return downloadCsv(viewing, viewing.firstAt || viewing.exportedAt);
     if (!exportData) await loadStats();
     if (!exportData) return;
+    downloadCsv(exportData, Date.now());
+  };
+  function downloadCsv(data, dateMs) {
     const fmt = (ms) => (ms ? new Date(ms).toLocaleString('zh-TW', { hour12: false }) : '');
     const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [['號碼', '驗證碼', '服務項目', '狀態', '取號時間', '叫號時間', '完成時間', '等待分鐘', '有開通知']];
-    exportData.tickets.forEach((t) => rows.push([
+    data.tickets.forEach((t) => rows.push([
       t.number, t.code || '', itemsText(t.items), t.cancelled ? '取消' : (STATUS_TEXT[t.status] || t.status),
       fmt(t.createdAt), fmt(t.firstCalledAt), fmt(t.doneAt),
       t.firstCalledAt ? Math.round((t.firstCalledAt - t.createdAt) / 60000) : '', t.hasPush ? '是' : '否',
     ]));
     const csv = '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n'); // BOM so Excel reads Chinese correctly
     const a = document.createElement('a');
-    const d = new Date();
+    const d = new Date(dateMs);
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `${exportData.boothName}-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`;
+    a.download = `${data.boothName}-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  };
+  }
 
   // ----- live updates over WebSocket -----
   let ws = null;
@@ -358,14 +407,22 @@
   function connectLive() {
     if (ws && ws.readyState <= 1) return;
     ws = new WebSocket(Q.wsUrl('role=admin&pin=' + encodeURIComponent(pin)));
-    ws.onopen = () => { retry = 1000; };
+    ws.onopen = () => { retry = 1000; Q.connStatus(true); };
     ws.onmessage = (e) => {
       if (e.data === 'pong') return;
       try { const m = JSON.parse(e.data); if (m.type === 'admin') render(m.data); } catch (err) {}
     };
-    ws.onclose = () => { ws = null; if (pin) setTimeout(connectLive, retry); retry = Math.min(retry * 2, 30000); };
+    ws.onclose = () => {
+      ws = null;
+      if (!pin) return;
+      Q.connStatus(false, DOWN_TEXT);
+      setTimeout(connectLive, retry);
+      retry = Math.min(retry * 2, 30000);
+    };
   }
   setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, 50000);
+  window.addEventListener('offline', () => { if (pin) Q.connStatus(false, '⚠️ 手機沒有網路，叫號暫時無法送出'); });
+  window.addEventListener('online', () => { if (pin) { load(); } });
   setInterval(() => { if (pin && (!ws || ws.readyState !== 1)) load(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pin) load(); });
 
@@ -510,8 +567,8 @@
   };
 
   $('btn-reset').onclick = async () => {
-    if (!confirm('確定要清空所有號碼並從 1 號重新開始嗎？統計資料也會一起清空，此動作無法復原。')) return;
-    try { render(await api('/reset', {})); exportData = null; toast('已重置'); } catch (e) { toast(e.message); }
+    if (!confirm('確定要清空所有號碼並從 1 號重新開始嗎？目前的資料會自動保存到「今日統計 → 歷史紀錄」。')) return;
+    try { render(await api('/reset', {})); exportData = null; toast('已清空，資料已保存到歷史紀錄'); if ($('stats').open) loadStats(); } catch (e) { toast(e.message); }
   };
 
   $('btn-logout').onclick = () => {
@@ -521,6 +578,95 @@
   };
 
   Q.springPress();
+
+  // ----- 🩺 開攤前檢查 -----
+  const CHECK_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️', run: '⏳' };
+  function checkRow(id, level, title, detail, extra) {
+    let li = document.getElementById('chk-' + id);
+    if (!li) { li = document.createElement('li'); li.id = 'chk-' + id; $('check-list').appendChild(li); }
+    li.innerHTML = `<span class="ic">${CHECK_ICON[level]}</span><div class="tx"><b>${esc(title)}</b>${detail ? `<span>${detail}</span>` : ''}${extra || ''}</div>`;
+    return li;
+  }
+  const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  function b64ToBytes(base64) {
+    const raw = atob((base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+  async function testPush() {
+    checkRow('push', 'run', '推播通知', '傳送中…');
+    try {
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error('沒有允許通知，請到手機設定允許這個網站的通知');
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      const cfg = await fetch(BASE + '/api/config').then((r) => r.json());
+      const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.vapidPublicKey) }));
+      await api('/push-test', { subscription: sub.toJSON() });
+      checkRow('push', 'ok', '推播通知', '已送出測試通知。手機有跳出「推播測試成功」就代表來賓也收得到；沒有的話，請確認手機沒有開「專注模式」或「勿擾模式」。');
+    } catch (e) {
+      checkRow('push', 'bad', '推播通知', esc(e.message));
+    }
+  }
+  async function runCheck() {
+    const btn = $('btn-check');
+    btn.disabled = true;
+    $('check-list').innerHTML = '';
+    // 1. network + server
+    checkRow('net', 'run', '網路連線', '檢查中…');
+    const t0 = performance.now();
+    let s = null;
+    try {
+      s = await api('/state');
+      render(s);
+      const ms = Math.round(performance.now() - t0);
+      if (ms < 1500) checkRow('net', 'ok', '網路連線', `正常（回應 ${ms} 毫秒）`);
+      else checkRow('net', 'warn', '網路連線', `比較慢（回應 ${(ms / 1000).toFixed(1)} 秒）。現場訊號不好時，可以換位置、關掉 Wi-Fi 改用行動網路，或開關一次飛航模式。`);
+    } catch (e) {
+      checkRow('net', 'bad', '網路連線', '連不到伺服器，請確認手機有網路，再按一次檢查。');
+      btn.disabled = false;
+      return;
+    }
+    // 2. live updates
+    if (ws && ws.readyState === 1) checkRow('live', 'ok', '即時更新', '已連線，來賓取號時畫面會自動更新');
+    else checkRow('live', 'bad', '即時更新', '沒有連上，畫面不會自動更新。請重新整理頁面後再檢查一次。');
+    // 3. queue open?
+    if (s.paused) checkRow('open', 'warn', '取號狀態', '目前<b>暫停取號</b>，來賓無法取號。開攤時請到 ⚙️ 設定按「恢復取號」。');
+    else checkRow('open', 'ok', '取號狀態', s.joinMode === 'rotating' ? `開放中（現場動態 QR code，每 ${s.rotateMinutes} 分鐘更換）` : '開放中（固定 QR code，掃海報就能取號）');
+    // 4. items
+    if (!(s.items || []).length) checkRow('items', 'warn', '服務項目', '還沒有設定服務項目，來賓取號時不能選擇買了什麼。到 ⚙️ 設定新增。');
+    else checkRow('items', 'ok', '服務項目', esc(s.items.join('、')));
+    // 5. numbers left over from last time
+    const old = s.tickets.filter((t) => Date.now() - t.createdAt > 6 * 3600000);
+    if (old.length) checkRow('old', 'warn', '上次的號碼', `隊伍裡有 ${old.length} 組超過 6 小時前取的號碼，可能是上次活動留下的。建議到 ⚙️ 設定按「清空所有號碼」（資料會自動保存到歷史紀錄）。`);
+    else if (s.nextNumber > 1) checkRow('old', 'info', '號碼', `目前已發到 ${s.nextNumber - 1} 號。想從 1 號開始，可以到 ⚙️ 設定清空。`);
+    else checkRow('old', 'ok', '號碼', '會從 1 號開始');
+    // 6. push to this phone
+    if (!pushOk) {
+      const iosHint = Q.isIOS && !Q.isStandalone();
+      checkRow('push', 'info', '推播通知', iosHint
+        ? 'iPhone 要把叫號台「加入主畫面」，從主畫面打開後才能在這裡測試推播。這只影響測試，來賓那邊不受影響。'
+        : '這個瀏覽器不能測試推播，來賓那邊不受影響。');
+    } else {
+      checkRow('push', 'info', '推播通知', '按下面的按鈕，傳一則測試通知到這支手機。', '<div><button type="button" class="btn small secondary" id="btn-push-test" style="margin-top:8px">傳送測試通知</button></div>');
+      $('btn-push-test').onclick = testPush;
+    }
+    // 7. Discord
+    if (s.discordReady) {
+      checkRow('dc', 'run', 'Discord', '傳送測試訊息中…');
+      try {
+        await api('/discord-test', {});
+        checkRow('dc', 'ok', 'Discord', `已傳送測試訊息到 #${esc(s.discordChannel || '')}，請打開 Discord 確認有收到。`);
+      } catch (e) {
+        checkRow('dc', 'bad', 'Discord', esc(e.message));
+      }
+    } else if (s.discordCanConnect) {
+      checkRow('dc', 'info', 'Discord（選用）', s.discordGuildConnected ? '已連接伺服器，但還沒選叫號頻道。到 ⚙️ 設定選擇頻道。' : '還沒連接。想讓來賓用 Discord 收通知，到 ⚙️ 設定按「連接我的 Discord 伺服器」。');
+    }
+    // 8. phone tips
+    checkRow('tips', 'info', '現場小提醒', '叫號手機接上行動電源、關閉省電模式；海報印好或截圖放在攤位上。');
+    btn.disabled = false;
+    btn.textContent = '重新檢查';
+  }
+  $('btn-check').onclick = runCheck;
 
   // ----- 🔔 update notes -----
   // ----- settings sheet (⚙️ top right) -----

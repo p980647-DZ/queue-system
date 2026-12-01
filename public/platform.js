@@ -84,10 +84,39 @@ ${u.admin}?openExternalBrowser=1
       <button class="btn small ghost" data-act="dc-new" style="flex:none">建立新頻道</button></div>`;
   }
 
+  /** Today's use of the Cloudflare free plan (estimate counted by the booths themselves). */
+  function renderUsage(booths, u) {
+    if (!u) return;
+    const used = Math.max(u.worker, u.durable);
+    const pct = Math.min(100, (used / u.limit) * 100);
+    const level = pct >= 85 ? 'danger' : pct >= 60 ? 'warn' : '';
+    const reset = new Date(u.resetAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const guests = booths.reduce((n, b) => n + (b.today || 0), 0);
+    const perGuest = guests ? used / guests : 0;
+    const left = perGuest && guests >= 20 ? Math.max(0, Math.floor((u.limit - used) / perGuest)) : null;
+    const top = booths.filter((b) => b.usage).sort((a, b) => Math.max(b.usage.worker, b.usage.durable) - Math.max(a.usage.worker, a.usage.durable)).slice(0, 5);
+    $('usage').innerHTML = `
+      <div class="stat-grid">
+        <div><span class="label">今天來賓</span><b>${guests}</b></div>
+        <div><span class="label">免費額度用了</span><b>${pct < 1 && used ? '<1' : Math.round(pct)}%</b></div>
+      </div>
+      <div class="usage-bar" role="progressbar" aria-label="免費額度用量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span class="${level}" style="width:${Math.max(pct, 1)}%"></span></div>
+      <p class="muted" style="margin:0 0 6px">約 ${used.toLocaleString()} / ${u.limit.toLocaleString()} 次請求，每天 <b>${reset}</b> 歸零重新計算。${left !== null ? `照今天的速度，還能再服務大約 <b>${left.toLocaleString()}</b> 組來賓。` : ''}</p>
+      ${level === 'danger' ? '<p style="margin:0 0 6px;color:var(--danger);font-weight:700">⚠️ 快用完了！用完後到歸零前都無法取號、叫號。</p>' : level === 'warn' ? '<p style="margin:0 0 6px;color:var(--warn);font-weight:700">今天用量偏高，請留意。</p>' : ''}
+      ${top.length ? `<details><summary class="muted">各攤位用量</summary><div class="bars" style="margin-top:8px">${top.map((b) => {
+        const n = Math.max(b.usage.worker, b.usage.durable);
+        return `<div class="bar"><span class="k">${esc(b.name)}</span><span class="track"><span class="fill" style="width:${used ? (n / used) * 100 : 0}%;display:block"></span></span><span class="n">${n.toLocaleString()}</span></div>`;
+      }).join('')}</div></details>` : ''}
+      <p class="hint" style="margin:8px 0 0">這是系統自己估算的數字，實際以 Cloudflare 後台為準：Workers 和 Pages → booth-amy → 指標（Metrics）。超過額度不會收費，只是當天暫停服務。</p>`;
+  }
+
   async function loadBooths() {
     try {
       await loadDiscordChannels();
-      const { booths } = await api('/booths');
+      const midnight = new Date();
+      midnight.setHours(0, 0, 0, 0);
+      const { booths, usage } = await api('/booths?since=' + midnight.getTime());
+      renderUsage(booths, usage);
       show('panel');
       if (!installShown) { installShown = true; Q.installCard($('install-card'), '攤位平台'); }
       $('booth-count').textContent = `（${booths.length} 個）`;
@@ -96,7 +125,7 @@ ${u.admin}?openExternalBrowser=1
         const u = urls(b.slug);
         return `<div class="booth" data-slug="${esc(b.slug)}">
           <div class="head">${b.logo ? `<img src="${esc(b.logo)}" alt="" />` : `<span class="dot" style="background:${esc(b.themeColor || '#ee6f57')}"></span>`}<b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)}</span></div>
-          <div class="muted" style="font-size:0.9rem">目前叫號 <b>${b.nowServing || '—'}</b> · 等待 <b>${b.waiting || 0}</b> 組 · 今日已發 <b>${b.issued || 0}</b> 號</div>
+          <div class="muted" style="font-size:0.9rem">目前叫號 <b>${b.nowServing || '—'}</b> · 等待 <b>${b.waiting || 0}</b> 組 · 今天 <b>${b.today ?? 0}</b> 組來賓 · 已發到 <b>${b.issued || 0}</b> 號</div>
           ${b.pinConfigured ? '' : '<p class="hint" style="margin:0;color:var(--accent-dark)">⚠️ 攤主還沒設定密碼，請盡快把叫號台網址交給攤主。</p>'}
           <div class="link-row">叫號台 <code>${esc(u.admin)}</code><button class="btn small ghost" data-copy="${esc(u.admin)}">複製</button></div>
           <div class="link-row">來賓頁 <code>${esc(u.guest)}</code><button class="btn small ghost" data-copy="${esc(u.guest)}">複製</button></div>

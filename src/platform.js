@@ -16,7 +16,17 @@ export class PlatformDO extends DurableObject {
       this.booths = (await ctx.storage.get('booths')) || {}; // slug -> { name, createdAt }
       this.vapid = (await ctx.storage.get('vapid')) || null;
       this.discordGuild = (await ctx.storage.get('discordGuild')) || null; // { id, name } — the platform's Discord server
+      this.usage = (await ctx.storage.get('usage')) || null;
     });
+  }
+
+  /** Requests to the platform itself (page loads + API), for the usage estimate. */
+  count(page) {
+    const day = new Date().toISOString().slice(0, 10);
+    if (!this.usage || this.usage.day !== day) this.usage = { day, req: 0, page: 0 };
+    this.usage.req++;
+    if (page) this.usage.page++;
+    if (this.usage.req % 20 === 0) this.ctx.waitUntil(this.ctx.storage.put('usage', this.usage));
   }
 
   booth(slug) {
@@ -48,9 +58,11 @@ export class PlatformDO extends DurableObject {
   }
 
   async fetch(request) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const method = request.method;
     const body = await readJson(request);
+    this.count(path === '/api/platform/status');
 
     if (path === '/_internal/vapid') return json(await this.getVapid());
     if (path === '/_internal/discord-config') return json({ guildId: this.discordGuild ? this.discordGuild.id : null });
@@ -69,11 +81,22 @@ export class PlatformDO extends DurableObject {
 
     if (path === '/api/platform/booths' && method === 'GET') {
       const slugs = Object.keys(this.booths);
-      const summaries = await Promise.all(slugs.map((s) => this.call(s, 'summary').catch(() => ({ data: {} }))));
+      const since = Number(url.searchParams.get('since')) || 0;
+      const summaries = await Promise.all(slugs.map((s) => this.call(s, 'summary', { since }).catch(() => ({ data: {} }))));
       const list = slugs
         .map((slug, i) => ({ slug, createdAt: this.booths[slug].createdAt, ...summaries[i].data, name: summaries[i].data.boothName || this.booths[slug].name }))
         .sort((a, b) => b.createdAt - a.createdAt);
-      return json({ booths: list });
+      // Estimate of today's use of the Cloudflare free plan (100,000 Worker requests and
+      // 100,000 Durable Object requests per day, reset at 00:00 UTC).
+      const day = new Date().toISOString().slice(0, 10);
+      const own = this.usage && this.usage.day === day ? this.usage : { req: 0, page: 0 };
+      let worker = own.req + own.page;
+      let durable = own.req; // the booths count the summary calls themselves
+      for (const b of list) {
+        if (b.usage && b.usage.day === day) { worker += b.usage.worker; durable += b.usage.durable; }
+      }
+      const resetAt = Date.parse(day + 'T00:00:00Z') + 86400000;
+      return json({ booths: list, usage: { worker, durable, limit: 100000, resetAt } });
     }
 
     if (path === '/api/platform/booths' && method === 'POST') {

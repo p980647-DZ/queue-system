@@ -151,21 +151,21 @@ window.Q = (function () {
     if (!app) return false;
     const url = externalUrl();
     const how = isIOS
-      ? '點右上角「⋯」或分享按鈕，選「<b>在 Safari 中開啟</b>」'
-      : '點右上角「⋮」，選「<b>用瀏覽器開啟</b>」';
+      ? t('點右上角「⋯」或分享按鈕，選「<b>在 Safari 中開啟</b>」')
+      : t('點右上角「⋮」，選「<b>用瀏覽器開啟</b>」');
     const box = document.createElement('div');
     box.className = 'sheet-backdrop';
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     box.innerHTML = `<div class="sheet">
-      <div class="sheet-head"><h2>請改用 ${isIOS ? 'Safari' : 'Chrome'} 開啟</h2></div>
-      <p style="margin:0 0 10px">你現在在 <b>${esc(app)}</b> 內建的瀏覽器裡。${esc(what || '連接 Discord')}時，Discord 會要求登入驗證（密碼金鑰、雙重認證），在這裡會一直顯示「發生錯誤」。</p>
-      <p style="margin:0 0 14px;line-height:1.8">${how}，再按一次就可以了。</p>
+      <div class="sheet-head"><h2>${t('請改用 {b} 開啟', { b: isIOS ? 'Safari' : 'Chrome' })}</h2></div>
+      <p style="margin:0 0 10px">${t('你現在在 <b>{app}</b> 內建的瀏覽器裡。{what}時，Discord 會要求登入驗證（密碼金鑰、雙重認證），在這裡會一直顯示「發生錯誤」。', { app: esc(app), what: esc(t(what || '連接 Discord')) })}</p>
+      <p style="margin:0 0 14px;line-height:1.8">${t('{how}，再按一次就可以了。', { how })}</p>
       <div class="row">
-        ${app === 'LINE' ? '<a class="btn" data-go>用手機瀏覽器開啟</a>' : ''}
-        ${isIOS && app !== 'LINE' ? '<a class="btn" data-safari>用 Safari 開啟</a>' : ''}
-        <button type="button" class="btn secondary" data-copy>複製網址</button>
-        <button type="button" class="btn ghost" data-close>關閉</button>
+        ${app === 'LINE' ? `<a class="btn" data-go>${t('用手機瀏覽器開啟')}</a>` : ''}
+        ${isIOS && app !== 'LINE' ? `<a class="btn" data-safari>${t('用 Safari 開啟')}</a>` : ''}
+        <button type="button" class="btn secondary" data-copy>${t('複製網址')}</button>
+        <button type="button" class="btn ghost" data-close>${t('關閉')}</button>
       </div>
     </div>`;
     document.body.appendChild(box);
@@ -174,12 +174,88 @@ window.Q = (function () {
     const safari = box.querySelector('[data-safari]');
     if (safari) safari.href = 'x-safari-' + url; // iOS 17+: opens Safari from in-app browsers
     box.querySelector('[data-copy]').onclick = async () => {
-      try { await navigator.clipboard.writeText(url); toast('已複製，請貼到 Safari 或 Chrome 的網址列'); }
-      catch (e) { window.prompt('請複製這個網址，貼到 Safari 或 Chrome：', url); }
+      try { await navigator.clipboard.writeText(url); toast(t('已複製，請貼到 Safari 或 Chrome 的網址列')); }
+      catch (e) { window.prompt(t('請複製這個網址，貼到 Safari 或 Chrome：'), url); }
     };
     box.querySelector('[data-close]').onclick = () => box.remove();
     box.addEventListener('click', (e) => { if (e.target === box) box.remove(); });
     return true;
+  }
+
+  // ----- language (guest page): 中文 / English / 日本語 -----
+  const LANGS = ['zh', 'en', 'ja'];
+  let lang = 'zh';
+  /** Translate a Chinese source string; {name} placeholders are filled from vars. */
+  function t(key, vars) {
+    const dict = (window.I18N && window.I18N[lang]) || null;
+    let s = (dict && dict[key]) || key;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+    return s;
+  }
+  function detectLang() {
+    try { const saved = localStorage.getItem('queue-lang'); if (LANGS.includes(saved)) return saved; } catch (e) {}
+    const nav = (navigator.languages || [navigator.language || 'zh']).map((l) => String(l).toLowerCase());
+    for (const l of nav) {
+      if (l.startsWith('zh')) return 'zh';
+      if (l.startsWith('ja')) return 'ja';
+      if (l.startsWith('en')) return 'en';
+    }
+    return 'zh';
+  }
+  function setLang(l, remember) {
+    lang = LANGS.includes(l) ? l : 'zh';
+    if (remember) try { localStorage.setItem('queue-lang', lang); } catch (e) {}
+    document.documentElement.lang = { zh: 'zh-Hant', en: 'en', ja: 'ja' }[lang];
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      if (!el.dataset.src) el.dataset.src = el.textContent.trim();
+      el.textContent = t(el.dataset.src);
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+      if (!el.dataset.src) el.dataset.src = el.innerHTML.trim();
+      el.innerHTML = t(el.dataset.src);
+    });
+    document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+      if (!el.dataset.srcPh) el.dataset.srcPh = el.getAttribute('placeholder') || '';
+      el.setAttribute('placeholder', t(el.dataset.srcPh));
+    });
+    return lang;
+  }
+  const locale = () => ({ zh: 'zh-TW', en: 'en-US', ja: 'ja-JP' }[lang]);
+  const clock = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false });
+
+  // ----- connection banner: shown when live updates drop (bad signal at the venue) -----
+  let connDown = false;
+  let connTimer = null;
+  function connBanner() {
+    let el = document.getElementById('conn-banner');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'conn-banner';
+      el.className = 'conn-banner hidden';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  /** ok=false: show (after a short grace period, so brief blips stay quiet); ok=true: hide. */
+  function connStatus(ok, downText) {
+    const el = connBanner();
+    clearTimeout(connTimer);
+    if (!ok) {
+      if (connDown) return;
+      connTimer = setTimeout(() => {
+        connDown = true;
+        el.className = 'conn-banner down';
+        el.textContent = downText || (navigator.onLine === false ? t('⚠️ 手機沒有網路，恢復後會自動重新連線') : t('⚠️ 網路中斷，重新連線中…'));
+      }, navigator.onLine === false ? 0 : 2500);
+      return;
+    }
+    if (!connDown) return;
+    connDown = false;
+    el.className = 'conn-banner up';
+    el.textContent = t('✅ 已重新連線');
+    connTimer = setTimeout(() => { el.className = 'conn-banner hidden'; }, 2200);
   }
 
   // ----- "install as an app" card (home-screen web app) -----
@@ -282,7 +358,7 @@ window.Q = (function () {
 
   return {
     springPress,
-    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, externalUrl, needRealBrowser, wsUrl, isStandalone, installCard,
+    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, externalUrl, t, setLang, detectLang, getLang: () => lang, clock, connStatus, needRealBrowser, wsUrl, isStandalone, installCard,
     PALETTE, applyTheme, haptic, flash, undoBar, resizeImage,
   };
 })();

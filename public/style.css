@@ -361,3 +361,29 @@ ol.rules em { color: var(--accent-dark); font-style: normal; font-weight: 800; }
 .dc-pick span { flex: none; color: var(--muted); }
 .dc-pick select { flex: 1; min-width: 0; padding: 8px 10px; font-size: 0.92rem; }
 @media (max-width: 380px) { .top-bar h1 { font-size: 1.3rem; margin-right: 40px; } }
+
+/* connection banner (common.js connStatus) */
+.conn-banner {
+  position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 98;
+  max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 999px; font-weight: 700; font-size: 0.95rem;
+  box-shadow: 0 8px 24px rgba(30, 20, 15, 0.2); text-align: center; animation: sheet-up 0.25s ease;
+}
+.conn-banner.down { background: var(--danger); color: #fff; }
+.conn-banner.up { background: var(--ok); color: #fff; }
+/* language switch (guest page) */
+.lang-switch { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 6px; }
+.lang-switch button { border: 1.5px solid var(--border); background: var(--card); color: var(--muted); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.lang-switch button.on { border-color: var(--accent); color: var(--accent-dark); font-weight: 700; }
+.eta-at { font-size: 0.9rem; color: var(--muted); margin-top: 2px; }
+.check-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.check-list li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.check-list li:last-child { border-bottom: 0; }
+.check-list .ic { flex: none; width: 24px; text-align: center; font-size: 1.1rem; }
+.check-list .tx b { display: block; }
+.check-list .tx span { color: var(--muted); font-size: 0.92rem; }
+.usage-bar { height: 12px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 8px 0 6px; }
+.usage-bar span { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
+.usage-bar span.warn { background: var(--warn); }
+.usage-bar span.danger { background: var(--danger); }
+.hist-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hist-row .tx { flex: 1; min-width: 0; }
