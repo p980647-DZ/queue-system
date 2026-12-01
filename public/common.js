@@ -264,32 +264,73 @@ window.Q = (function () {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     installPrompt = e;
-    document.querySelectorAll('[data-install-btn]').forEach((b) => b.classList.remove('hidden'));
+    document.querySelectorAll('[data-install-guide]').forEach((b) => (b.textContent = '立即安裝'));
   });
+
+  /** Which Safari layout the arrow should point at. */
+  function safariLayout() {
+    const ua = navigator.userAgent;
+    if (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ipad';
+    const v = (ua.match(/Version\/(\d+)/) || [])[1];
+    return Number(v) >= 26 ? 'ios26' : 'iphone';
+  }
+  const SHARE_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-4px"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+  const ARROW_SVG = '<svg viewBox="0 0 54 70" fill="currentColor" aria-hidden="true"><path d="M20 0h14v42h14L27 70 6 42h14z"/></svg>';
+
+  /**
+   * "Add to home screen" guide: dims the page and points a bobbing arrow at
+   * the browser button to press (web pages can't add themselves on iPhone).
+   * Android Chrome gets the one-tap install prompt when it is available.
+   */
+  async function homeGuide(appName) {
+    if (isStandalone()) return toast(`已經是 App 了 ✅`);
+    if (inAppBrowser()) return needRealBrowser('加入主畫面');
+    if (!isIOS && installPrompt) {
+      installPrompt.prompt();
+      const r = await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      if (r && r.outcome === 'accepted') toast(`已加入主畫面 ✅ 之後從「${appName}」圖示打開`);
+      return;
+    }
+    const layout = isIOS ? safariLayout() : 'android';
+    const STEPS = {
+      iphone: [`按下方中間的「分享」${SHARE_SVG}`, '往下滑，按「<b>加入主畫面</b>」', '按右上角「<b>加入</b>」'],
+      ios26: ['按右下角的「<b>⋯</b>」', `按「分享」${SHARE_SVG}`, '往下滑，按「<b>加入主畫面</b>」', '確認「<b>以網頁 App 開啟</b>」是打開的，按「<b>加入</b>」'],
+      ipad: [`按右上角的「分享」${SHARE_SVG}`, '往下滑，按「<b>加入主畫面</b>」', '按右上角「<b>加入</b>」'],
+      android: ['按右上角的「<b>⋮</b>」', '按「<b>加到主畫面</b>」或「<b>安裝應用程式</b>」', '按「<b>安裝</b>」或「<b>新增</b>」'],
+    }[layout];
+    const box = document.createElement('div');
+    box.className = 'hg ' + layout;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', '加入主畫面');
+    box.innerHTML = `<div class="hg-card">
+        <div class="hg-kicker">把「${esc(appName)}」變成 App</div>
+        <b class="hg-title">跟著箭頭按，共 ${STEPS.length} 步</b>
+        <ol>${STEPS.map((x) => `<li>${x}</li>`).join('')}</ol>
+        <p class="hg-after">完成後，主畫面會出現「${esc(appName)}」圖示，以後點它就能直接打開${isIOS ? '（第一次打開要再登入一次）' : ''}。</p>
+        <button type="button" class="btn" data-hg-close>我知道了</button>
+      </div>
+      <div class="hg-arrow">${ARROW_SVG}</div>`;
+    document.body.appendChild(box);
+    const close = () => box.remove();
+    box.querySelector('[data-hg-close]').onclick = close;
+    box.addEventListener('click', (e) => { if (e.target === box) close(); });
+  }
 
   /** Show install steps in `el` unless already running as an app or dismissed. */
   function installCard(el, appName) {
     if (!el || isStandalone()) return;
     const key = 'queue-install-dismissed:' + location.pathname;
     try { if (localStorage.getItem(key)) return; } catch (e) {}
-    const steps = isIOS
-      ? `① 用 <b>Safari</b> 打開這一頁<br />② 點下方「分享」按鈕<br />③ 選「<b>加入主畫面</b>」（iOS 26 以上請打開「以網頁 App 開啟」）`
-      : `點 Chrome 右上角「⋮」→「<b>加到主畫面</b>」或「<b>安裝應用程式</b>」`;
-    el.innerHTML = `<h2>📲 把「${esc(appName)}」裝成 App</h2>
-      <p class="muted" style="margin:0 0 8px">裝好後，主畫面會多一個圖示，點開就是全螢幕的${esc(appName)}，不用再找網址。第一次打開 App 時要再登入一次。</p>
-      <p style="margin:0 0 12px;line-height:1.8">${steps}</p>
+    el.innerHTML = `<h2>📲 把「${esc(appName)}」變成 App</h2>
+      <p class="muted" style="margin:0 0 12px">放到主畫面後，會多一個「${esc(appName)}」圖示，點開就是全螢幕，不用再找網址。</p>
       <div class="row">
-        <button class="btn ${installPrompt ? '' : 'hidden'}" data-install-btn>立即安裝</button>
+        <button class="btn" data-install-guide>${!isIOS && installPrompt ? '立即安裝' : '教我怎麼做'}</button>
         <button class="btn ghost" data-install-close>不用了</button>
       </div>`;
     el.classList.remove('hidden');
-    el.querySelector('[data-install-btn]').onclick = async () => {
-      if (!installPrompt) return;
-      installPrompt.prompt();
-      const r = await installPrompt.userChoice.catch(() => null);
-      installPrompt = null;
-      if (r && r.outcome === 'accepted') el.classList.add('hidden');
-    };
+    el.querySelector('[data-install-guide]').onclick = () => homeGuide(appName);
     el.querySelector('[data-install-close]').onclick = () => {
       el.classList.add('hidden');
       try { localStorage.setItem(key, '1'); } catch (e) {}
@@ -358,7 +399,7 @@ window.Q = (function () {
 
   return {
     springPress,
-    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, externalUrl, t, setLang, detectLang, getLang: () => lang, clock, connStatus, needRealBrowser, wsUrl, isStandalone, installCard,
+    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, externalUrl, t, setLang, detectLang, getLang: () => lang, clock, connStatus, needRealBrowser, wsUrl, isStandalone, installCard, homeGuide,
     PALETTE, applyTheme, haptic, flash, undoBar, resizeImage,
   };
 })();

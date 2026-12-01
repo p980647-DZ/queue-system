@@ -46,6 +46,14 @@
           <button type="button" class="btn small ghost" id="coach-later">等一下</button>
         </div>
       </div>
+      <div class="coach hidden" id="coach-app" role="dialog" aria-labelledby="coach-app-title">
+        <h3 id="coach-app-title">📲 再一步：把叫號台變成 App</h3>
+        <p>放到手機主畫面後，會多一個「攤主叫號」圖示。活動當天點一下就打開，不用再找網址。</p>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn small" id="coach-app-go">教我怎麼做</button>
+          <button type="button" class="btn small ghost" id="coach-app-later">以後再說</button>
+        </div>
+      </div>
     </header>
 
     <section id="setup" class="card hidden">
@@ -199,6 +207,10 @@
               <button class="btn warn" id="btn-pause">暫停取號</button>
             </div>
 
+            <hr class="sep" />
+            <h3>📲 把叫號台變成 App</h3>
+            <p class="hint" style="margin-top:0">放到手機主畫面，點圖示就能直接打開叫號台。</p>
+            <button type="button" class="btn secondary" id="btn-home-guide">教我放到主畫面</button>
             <hr class="sep" />
             <a class="btn secondary" id="poster-link" href="/poster" target="_blank">🖨 開啟 QR code 海報</a>
             <p class="muted">來賓網址：<span id="guest-url"></span></p>

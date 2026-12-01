@@ -6,6 +6,7 @@
   let pin = '';
   let state = null;
   const ONBOARD_KEY = 'queue-onboard:' + (BASE || '/'); // set when a new owner just created their password
+  const APP_COACH_KEY = 'queue-app-coach:' + (BASE || '/'); // next tip after settings: put the screen on the home screen
 
   // LINE opens pages with openExternalBrowser=1 in the phone's real browser,
   // where Discord sign-in, notifications and "add to home screen" all work.
@@ -228,7 +229,7 @@
     try {
       render(await api('/state'));
       connectLive();
-      Q.installCard($('install-card'), '攤主叫號台');
+      Q.installCard($('install-card'), '攤主叫號');
     } catch (e) { if (e.message !== '密碼錯誤') toast(e.message); }
   }
 
@@ -676,8 +677,10 @@
     finishOnboarding();
   }
   function closeSettings() {
+    const wasOpen = !$('settings-sheet').classList.contains('hidden');
     $('settings-sheet').classList.add('hidden');
     document.body.style.overflow = '';
+    if (wasOpen) showAppCoach();
   }
   $('btn-settings').onclick = openSettings;
   $('settings-close').onclick = closeSettings;
@@ -690,8 +693,24 @@
     const on = onboarding();
     $('btn-settings').classList.toggle('blink', on);
     $('coach').classList.toggle('hidden', !on || coachDismissed);
+    if (!on) showAppCoach();
   }
+  function showAppCoach() {
+    let pending = false;
+    try { pending = localStorage.getItem(APP_COACH_KEY) === '1'; } catch (e) {}
+    if (pending && Q.isStandalone()) { endAppCoach(); pending = false; }
+    const settingsOpen = !$('settings-sheet').classList.contains('hidden');
+    $('coach-app').classList.toggle('hidden', !pending || settingsOpen || $('panel').classList.contains('hidden'));
+  }
+  function endAppCoach() {
+    try { localStorage.removeItem(APP_COACH_KEY); } catch (e) {}
+    $('coach-app').classList.add('hidden');
+  }
+  $('coach-app-go').onclick = () => { endAppCoach(); Q.homeGuide('攤主叫號'); };
+  $('coach-app-later').onclick = endAppCoach;
+  $('btn-home-guide').onclick = () => { closeSettings(); Q.homeGuide('攤主叫號'); };
   function finishOnboarding() {
+    if (onboarding() && !Q.isStandalone()) try { localStorage.setItem(APP_COACH_KEY, '1'); } catch (e) {}
     try { localStorage.removeItem(ONBOARD_KEY); } catch (e) {}
     $('btn-settings').classList.remove('blink');
     $('coach').classList.add('hidden');
