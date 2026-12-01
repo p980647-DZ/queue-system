@@ -104,6 +104,37 @@
     ).join('') + `<label class="swatch custom ${isPreset ? '' : 'on'}" title="自訂顏色" aria-label="自訂主題色"><input type="color" id="custom-color" value="${current || '#ee6f57'}" /></label>`;
   }
 
+  // ----- Discord: the owner connects their own server -----
+  let dcChannelsFor = null;
+  function renderDiscord(s) {
+    const dcOn = Boolean(s.discordChannel);
+    const own = s.discordGuildConnected;
+    let status;
+    if (own && dcOn) status = `✅ 已連接你的伺服器「${s.discordGuildName}」，叫號頻道 #${s.discordChannel}`;
+    else if (own) status = `已連接你的伺服器「${s.discordGuildName}」，請在下面選擇叫號用的頻道`;
+    else if (s.discordSource === 'platform' && dcOn) status = `✅ 使用平台的 Discord：#${s.discordChannel}（由平台管理者設定）`;
+    else if (s.discordCanConnect) status = '尚未設定。有自己的 Discord 伺服器的話，按下面的按鈕連接。';
+    else status = '平台還沒開通 Discord 功能，需要的話請聯絡平台管理者。';
+    $('dc-status').textContent = status;
+    $('dc-own').classList.toggle('hidden', !own);
+    $('btn-dc-connect').classList.toggle('hidden', !s.discordCanConnect);
+    $('btn-dc-connect').textContent = own ? '換成其他伺服器' : '連接我的 Discord 伺服器';
+    $('btn-dc-connect').classList.toggle('secondary', Boolean(own));
+    $('btn-dc-create').textContent = `建立新頻道「${s.boothName}」`;
+    $('btn-webhook-test').classList.toggle('hidden', !dcOn && !s.discordWebhookSet);
+    $('dc-open').classList.toggle('hidden', !s.discordChannelUrl);
+    if (s.discordChannelUrl) $('dc-open').href = s.discordChannelUrl;
+    if (own && dcChannelsFor !== s.discordGuildName + '|' + (s.discordChannel || '')) loadDcChannels(s);
+  }
+  async function loadDcChannels(s) {
+    dcChannelsFor = s.discordGuildName + '|' + (s.discordChannel || '');
+    try {
+      const { channels } = await api('/discord/channels');
+      $('dc-channel').innerHTML = `<option value="">（請選擇頻道）</option>` +
+        channels.map((c) => `<option value="${esc(c.id)}" ${c.name === s.discordChannel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('');
+    } catch (e) { $('dc-channel').innerHTML = `<option value="">${esc(e.message)}</option>`; }
+  }
+
   function render(s) {
     state = s;
     $('login').classList.add('hidden');
@@ -132,13 +163,7 @@
     $('poster-link').href = BASE + '/poster';
     $('btn-pin').disabled = s.pinFromEnv;
 
-    const dcOn = Boolean(s.discordChannel);
-    $('dc-status').textContent = dcOn
-      ? (s.discordReady ? `✅ 已開通：#${s.discordChannel}` : `頻道：#${s.discordChannel}（平台還沒完成 Discord 設定，來賓暫時看不到這個選項）`)
-      : '尚未開通。想使用的話，請聯絡平台管理者幫你的攤位指定 Discord 頻道。';
-    $('btn-webhook-test').classList.toggle('hidden', !dcOn && !s.discordWebhookSet);
-    $('dc-open').classList.toggle('hidden', !s.discordChannelUrl);
-    if (s.discordChannelUrl) $('dc-open').href = s.discordChannelUrl;
+    renderDiscord(s);
 
     fill('list-called', called, calledCard, '目前沒有處理中的來賓。按下方「叫下一號」開始。');
     fill('list-waiting', waiting, (t) => queueRow(t, [['叫這號', 'secondary', (x) => act(x, 'call')], ['補發', 'ghost', showReissue]]), '目前沒有人在等待');
@@ -404,6 +429,34 @@
   $('btn-logo-remove').onclick = () => {
     if (confirm('確定要移除 Logo 嗎？')) saveLook({ logo: null }, '已移除 Logo');
   };
+
+  $('btn-dc-connect').onclick = async () => {
+    try { location.href = (await api('/discord/connect', {})).url; } catch (e) { toast(e.message); }
+  };
+  $('dc-channel').onchange = async () => {
+    if (!$('dc-channel').value) return;
+    try { render(await api('/discord/channel', { channelId: $('dc-channel').value })); toast('已設定叫號頻道'); } catch (e) { toast(e.message); }
+  };
+  $('btn-dc-create').onclick = async () => {
+    try { dcChannelsFor = null; render(await api('/discord/create-channel', { name: state.boothName })); toast('已建立頻道並設為叫號頻道'); } catch (e) { toast(e.message); }
+  };
+  $('btn-dc-disconnect').onclick = async () => {
+    if (!confirm('確定要中斷 Discord 連接嗎？來賓就不能再用 Discord 收叫號通知。（機器人還會留在你的伺服器，需要的話可以在 Discord 把它移除）')) return;
+    try { dcChannelsFor = null; render(await api('/discord/disconnect', {})); toast('已中斷 Discord 連接'); } catch (e) { toast(e.message); }
+  };
+  // back from Discord after adding the bot
+  {
+    const q = new URLSearchParams(location.search);
+    const r = q.get('discord');
+    if (r) {
+      history.replaceState(null, '', location.pathname);
+      const msg = { connected: '已連接你的 Discord 伺服器 ✅ 請選擇叫號用的頻道', cancel: '你取消了 Discord 授權', fail: '連接失敗，請再試一次' }[r] || '連接失敗，請再試一次';
+      setTimeout(() => {
+        toast(msg);
+        if (r === 'connected') { $('settings').open = true; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      }, 700);
+    }
+  }
 
   $('btn-webhook-test').onclick = async () => {
     try { await api('/discord-test', {}); toast('已傳送測試訊息到 Discord 頻道'); } catch (e) { toast(e.message); }

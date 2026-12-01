@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { generateVapidKeys, sendWebPush } from './webpush.js';
 import { json, err, randomId, randomDigits, hmacToken, readJson, PinGuard, validPin, pinError } from './util.js';
-import { discordEnabled, oauthEnabled, sendDm, sendChannel, postWebhook, WEBHOOK_RE } from './discord.js';
+import { discordEnabled, oauthEnabled, sendDm, sendChannel, postWebhook, WEBHOOK_RE, makeState, botAuthorizeUrl, guildTextChannels, createTextChannel } from './discord.js';
 
 /*
  * One Durable Object per booth. The legacy single-booth deployment lives in
@@ -188,6 +188,10 @@ export class QueueDO extends DurableObject {
       discordChannel: m.discordChannelName || null,
       discordChannelUrl: this.discordChannelUrl,
       discordReady: Boolean(oauthEnabled(this.env) && m.discordChannelId),
+      discordCanConnect: oauthEnabled(this.env),
+      discordSource: m.discordSource || (m.discordChannelId ? 'platform' : null),
+      discordGuildName: m.discordGuildName || null,
+      discordGuildConnected: Boolean(m.discordSource === 'owner' && m.discordGuildId),
       themeColor: m.themeColor,
       logo: this.logoUrl,
       tickets: [...this.tickets.values()]
@@ -444,7 +448,7 @@ export class QueueDO extends DurableObject {
     if (path.startsWith('/api/admin/')) {
       const r = await this.checkPin(request.headers.get('x-admin-pin'));
       if (r !== 'ok') return pinError(r);
-      return this.admin(path.slice('/api/admin'.length), method, body);
+      return this.admin(path.slice('/api/admin'.length), method, body, url);
     }
     return err('Not found', 404);
   }
@@ -571,7 +575,8 @@ export class QueueDO extends DurableObject {
     return { error: '號碼或驗證碼不正確', status: 404 };
   }
 
-  async admin(path, method, body) {
+  async admin(path, method, body, url) {
+    if (path.startsWith('/discord/')) return this.ownerDiscord(path.slice(9), method, body, url);
     if (path === '/state') return json(this.adminState());
     if (path === '/join') {
       const { token, expiresAt } = await this.joinToken(0);
@@ -640,13 +645,58 @@ export class QueueDO extends DurableObject {
 
     if (path === '/reset') {
       const keep = Object.fromEntries(
-        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook', 'themeColor', 'logoVersion', 'discordGuildId', 'discordChannelId', 'discordChannelName']
+        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook', 'themeColor', 'logoVersion', 'discordGuildId', 'discordChannelId', 'discordChannelName', 'discordGuildName', 'discordSource']
           .filter((k) => k in this.meta)
           .map((k) => [k, this.meta[k]])
       );
       await this.ctx.storage.delete([...this.tickets.keys()].map((id) => 't:' + id));
       this.tickets.clear();
       this.meta = { ...DEFAULT_META, ...keep };
+      await this.changed();
+      return json(this.adminState());
+    }
+    return err('Not found', 404);
+  }
+
+  // ---------- the stall owner's own Discord server ----------
+  setDiscord(fields) {
+    for (const k of ['discordGuildId', 'discordGuildName', 'discordChannelId', 'discordChannelName', 'discordSource']) {
+      this.meta[k] = fields[k] ?? null;
+    }
+  }
+  async ownerDiscord(action, method, body, url) {
+    if (!oauthEnabled(this.env)) return err('平台還沒開通 Discord 功能，請聯絡平台管理者', 400);
+    if (action === 'connect' && method === 'POST') {
+      // Discord will only list servers this owner can manage
+      const state = await makeState(this.env, this.slug, null, 'owner');
+      return json({ url: botAuthorizeUrl(this.env, url.origin, state) });
+    }
+    const own = this.meta.discordSource === 'owner' && this.meta.discordGuildId;
+    if (action === 'disconnect' && method === 'POST') {
+      this.setDiscord({});
+      await this.changed();
+      return json(this.adminState());
+    }
+    if (!own) return err('請先按「連接我的 Discord 伺服器」', 400);
+    if (action === 'channels' && method === 'GET') {
+      const list = await guildTextChannels(this.env, this.meta.discordGuildId);
+      return list ? json({ channels: list }) : err('讀不到頻道。機器人可能被移出伺服器了，請重新連接', 502);
+    }
+    if (action === 'channel' && method === 'POST') {
+      const list = (await guildTextChannels(this.env, this.meta.discordGuildId)) || [];
+      const ch = list.find((c) => c.id === String(body.channelId));
+      if (!ch) return err('找不到這個頻道', 400);
+      this.meta.discordChannelId = ch.id;
+      this.meta.discordChannelName = ch.name;
+      await this.changed();
+      return json(this.adminState());
+    }
+    if (action === 'create-channel' && method === 'POST') {
+      const name = String(body.name || this.meta.boothName || 'queue').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 90);
+      const ch = await createTextChannel(this.env, this.meta.discordGuildId, name);
+      if (!ch) return err('建立頻道失敗，請確認機器人有「管理頻道」權限', 502);
+      this.meta.discordChannelId = ch.id;
+      this.meta.discordChannelName = ch.name;
       await this.changed();
       return json(this.adminState());
     }
@@ -735,11 +785,30 @@ export class QueueDO extends DurableObject {
           : `⚠️ 已綁定 ${t.number} 號，但機器人無法私訊你。請到伺服器名稱 → 隱私設定，開啟「允許來自伺服器成員的私人訊息」，再輸入一次指令。`,
       });
     }
+    if (action === 'discord-target') return json({ guildId: this.meta.discordGuildId || null });
+    if (action === 'discord-owner-guild') {
+      // the owner authorised the bot on their own server
+      const same = this.meta.discordSource === 'owner' && this.meta.discordGuildId === body.guildId;
+      this.setDiscord({
+        discordSource: 'owner',
+        discordGuildId: String(body.guildId),
+        discordGuildName: String(body.guildName || '').slice(0, 100),
+        discordChannelId: same ? this.meta.discordChannelId : null,
+        discordChannelName: same ? this.meta.discordChannelName : null,
+      });
+      await this.saveMeta();
+      this.broadcast();
+      return json({ ok: true });
+    }
     if (action === 'discord-channel') {
       // set by the platform owner: which channel of the platform server this booth uses
-      this.meta.discordGuildId = body.channelId ? String(body.guildId || '') : null;
-      this.meta.discordChannelId = body.channelId ? String(body.channelId) : null;
-      this.meta.discordChannelName = body.channelId ? String(body.channelName || '').slice(0, 100) : null;
+      this.setDiscord(body.channelId ? {
+        discordSource: 'platform',
+        discordGuildId: String(body.guildId || ''),
+        discordGuildName: String(body.guildName || '').slice(0, 100),
+        discordChannelId: String(body.channelId),
+        discordChannelName: String(body.channelName || '').slice(0, 100),
+      } : {});
       await this.saveMeta();
       this.broadcast();
       return json({ ok: true });
@@ -772,6 +841,8 @@ export class QueueDO extends DurableObject {
         logo: this.logoUrl,
         discordChannelId: this.meta.discordChannelId || null,
         discordChannelName: this.meta.discordChannelName || null,
+        discordGuildName: this.meta.discordGuildName || null,
+        discordSource: this.meta.discordSource || (this.meta.discordChannelId ? 'platform' : null),
       });
     }
     if (action === 'setpin') {

@@ -112,7 +112,7 @@ export class PlatformDO extends DurableObject {
           channel = list.find((c) => c.id === String(body.channelId));
           if (!channel) return err('找不到這個頻道', 400);
         }
-        await this.call(slug, 'discord-channel', channel ? { guildId: this.discordGuild.id, channelId: channel.id, channelName: channel.name } : {});
+        await this.call(slug, 'discord-channel', channel ? { guildId: this.discordGuild.id, guildName: this.discordGuild.name, channelId: channel.id, channelName: channel.name } : {});
         return json({ ok: true, channel });
       }
       const res = await this.call(slug, 'setpin', { pin: body.pin });

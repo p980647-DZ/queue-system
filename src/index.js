@@ -1,5 +1,5 @@
 import { SLUG_RE, RESERVED_SLUGS } from './util.js';
-import { handleInteraction, oauthEnabled, makeState, readState, authorizeUrl, completeLink } from './discord.js';
+import { handleInteraction, oauthEnabled, makeState, readState, authorizeUrl, completeLink, completeBotAuth } from './discord.js';
 
 export { QueueDO } from './booth.js';
 export { PlatformDO } from './platform.js';
@@ -31,12 +31,14 @@ async function discordConnect(request, env, url, slug) {
 /** Discord sends the guest back here: add them to the server and link the ticket. */
 async function discordCallback(request, env, url) {
   const st = oauthEnabled(env) ? await readState(env, url.searchParams.get('state')) : null;
-  if (!st) return new Response('連結已過期，請回到號碼牌頁面再按一次「用 Discord 接收通知」。', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  if (!st) return new Response('連結已過期，請回到原本的頁面再按一次。', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  if (st.kind === 'owner') return discordOwnerCallback(env, url, st);
   const back = (reason) => Response.redirect(`${url.origin}/b/${st.slug}/?t=${encodeURIComponent(st.ticketId)}&discord=${reason}`, 302);
   if (url.searchParams.get('error') || !url.searchParams.get('code')) return back('cancel');
-  const cfg = await (await platformStub(env).fetch('https://internal/_internal/discord-config')).json();
-  if (!cfg.guildId) return back('off');
-  const r = await completeLink(env, url.origin, url.searchParams.get('code'), cfg.guildId);
+  // guests join the server this booth uses (the owner's own, or the platform's)
+  const target = await (await boothStub(env, st.slug).fetch('https://internal/_internal/discord-target', { method: 'POST' })).json();
+  if (!target.guildId) return back('off');
+  const r = await completeLink(env, url.origin, url.searchParams.get('code'), target.guildId);
   if (r.error) return back(r.error === 'join' ? 'join' : 'fail');
   const res = await boothStub(env, st.slug).fetch('https://internal/_internal/discord-link', {
     method: 'POST',
@@ -45,6 +47,20 @@ async function discordCallback(request, env, url) {
   });
   return back(res.ok ? 'ok' : 'fail');
 }
+/** A stall owner added the bot to their own server from the owner screen. */
+async function discordOwnerCallback(env, url, st) {
+  const back = (reason) => Response.redirect(`${url.origin}/b/${st.slug}/admin?discord=${reason}`, 302);
+  if (url.searchParams.get('error') || !url.searchParams.get('code')) return back('cancel');
+  const r = await completeBotAuth(env, url.origin, url.searchParams.get('code'));
+  if (r.error) return back('fail');
+  const res = await boothStub(env, st.slug).fetch('https://internal/_internal/discord-owner-guild', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(r),
+  });
+  return back(res.ok ? 'connected' : 'fail');
+}
+
 const OLD_ROOT_BOOTH_PAGES = new Set(['/index.html', '/admin', '/admin.html', '/poster', '/poster.html']);
 
 /** Pass a request to a booth, telling it which booth name it was addressed by. */

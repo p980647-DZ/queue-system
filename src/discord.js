@@ -104,9 +104,13 @@ async function hmacB64(secret, msg) {
 const b64 = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (str) => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
 
-/** Signed, short-lived state so the callback knows which ticket to link. */
-export async function makeState(env, slug, ticketId) {
-  const body = b64(JSON.stringify({ s: slug, t: ticketId, e: Date.now() + 15 * 60_000 }));
+/**
+ * Signed, short-lived state so the callback knows what it is finishing:
+ *   guest linking a ticket  -> makeState(env, slug, ticketId)
+ *   owner connecting server -> makeState(env, slug, null, 'owner')
+ */
+export async function makeState(env, slug, ticketId, kind) {
+  const body = b64(JSON.stringify({ k: kind || 'guest', s: slug, t: ticketId || null, e: Date.now() + 15 * 60_000 }));
   return `${body}.${await hmacB64(env.DISCORD_CLIENT_SECRET, body)}`;
 }
 export async function readState(env, state) {
@@ -114,7 +118,7 @@ export async function readState(env, state) {
   if (!body || !sig || sig !== (await hmacB64(env.DISCORD_CLIENT_SECRET, body))) return null;
   try {
     const d = JSON.parse(unb64(body));
-    return d.e > Date.now() ? { slug: d.s, ticketId: d.t } : null;
+    return d.e > Date.now() ? { kind: d.k || 'guest', slug: d.s, ticketId: d.t } : null;
   } catch (e) {
     return null;
   }
@@ -128,6 +132,40 @@ export function authorizeUrl(env, origin, state) {
   u.searchParams.set('scope', 'identify guilds.join');
   u.searchParams.set('state', state);
   return u.toString();
+}
+
+/** Owner adds the bot to their own server (Discord shows only servers they manage). */
+export function botAuthorizeUrl(env, origin, state) {
+  const u = new URL('https://discord.com/oauth2/authorize');
+  u.searchParams.set('client_id', env.DISCORD_APPLICATION_ID);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('redirect_uri', redirectUri(origin));
+  u.searchParams.set('scope', 'bot');
+  u.searchParams.set('permissions', String(BOT_PERMISSIONS));
+  u.searchParams.set('state', state);
+  return u.toString();
+}
+
+/**
+ * Finish the owner's bot authorisation. The server comes from Discord's token
+ * response (not the URL), so nobody can claim a server they don't manage.
+ */
+export async function completeBotAuth(env, origin, code) {
+  const tok = await fetch(api(env) + '/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: env.DISCORD_APPLICATION_ID,
+      client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri(origin),
+    }),
+  });
+  if (!tok.ok) return { error: 'token' };
+  const data = await tok.json();
+  if (!data.guild || !data.guild.id) return { error: 'guild' };
+  return { guildId: String(data.guild.id), guildName: String(data.guild.name || '') };
 }
 
 /** Exchange the code, read the user, add them to the server. */

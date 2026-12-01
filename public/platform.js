@@ -70,6 +70,9 @@ ${u.admin}
     dc.at = Date.now();
   }
   function channelPicker(b) {
+    if (b.discordSource === 'owner') {
+      return `<div class="dc-pick"><span>💬 Discord</span><span style="color:var(--text)">攤主自己的伺服器「${esc(b.discordGuildName || '')}」${b.discordChannelName ? ` · #${esc(b.discordChannelName)}` : '（還沒選頻道）'}</span></div>`;
+    }
     if (!dc.guild) return '';
     const opts = ['<option value="">（不使用 Discord）</option>']
       .concat(dc.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === b.discordChannelId ? 'selected' : ''}>#${esc(c.name)}</option>`));
