@@ -5,6 +5,7 @@
   const PIN_KEY = 'queue-admin-pin:' + (BASE || '/');
   let pin = '';
   let state = null;
+  const ONBOARD_KEY = 'queue-onboard:' + (BASE || '/'); // set when a new owner just created their password
 
   // LINE opens pages with openExternalBrowser=1 in the phone's real browser,
   // where Discord sign-in, notifications and "add to home screen" all work.
@@ -32,6 +33,9 @@
     $('setup').classList.add('hidden');
     $('login').classList.remove('hidden');
     $('panel').classList.add('hidden');
+    $('btn-settings').classList.add('hidden');
+    $('coach').classList.add('hidden');
+    closeSettings();
     $('action-bar').classList.add('hidden');
     document.body.classList.remove('has-bar');
     closeSocket();
@@ -151,6 +155,8 @@
     $('login').classList.add('hidden');
     $('setup').classList.add('hidden');
     $('panel').classList.remove('hidden');
+    $('btn-settings').classList.remove('hidden');
+    showCoach();
     $('action-bar').classList.remove('hidden');
     document.body.classList.add('has-bar');
     renderLook(s);
@@ -373,6 +379,7 @@
     if (!res.ok) { toast(data.error || '設定失敗'); return load(); }
     pin = a;
     savePin(pin);
+    try { localStorage.setItem(ONBOARD_KEY, '1'); } catch (err) {}
     toast('密碼設定完成 ✅');
     load();
   };
@@ -472,9 +479,9 @@
         : r === 'cancel' ? '你取消了 Discord 授權'
         : (WHY[why] || `連接失敗，請再試一次${q.get('why') ? `（代碼 ${q.get('why')}）` : ''}`);
       setTimeout(() => {
-        if (r === 'fail') { $('settings').open = true; $('dc-status').textContent = '⚠️ ' + msg; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (r === 'fail') { openSettings(); $('dc-status').textContent = '⚠️ ' + msg; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         toast(msg);
-        if (r === 'connected') { $('settings').open = true; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (r === 'connected') { openSettings(); $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       }, 700);
     }
   }
@@ -516,6 +523,36 @@
   Q.springPress();
 
   // ----- 🔔 update notes -----
+  // ----- settings sheet (⚙️ top right) -----
+  function openSettings() {
+    $('settings-sheet').classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    finishOnboarding();
+  }
+  function closeSettings() {
+    $('settings-sheet').classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+  $('btn-settings').onclick = openSettings;
+  $('settings-close').onclick = closeSettings;
+  $('settings-sheet').addEventListener('click', (e) => { if (e.target.id === 'settings-sheet') closeSettings(); });
+
+  // ----- first time: blink ⚙️ and tell the new owner what to set up -----
+  const onboarding = () => { try { return localStorage.getItem(ONBOARD_KEY) === '1'; } catch (e) { return false; } };
+  let coachDismissed = false;
+  function showCoach() {
+    const on = onboarding();
+    $('btn-settings').classList.toggle('blink', on);
+    $('coach').classList.toggle('hidden', !on || coachDismissed);
+  }
+  function finishOnboarding() {
+    try { localStorage.removeItem(ONBOARD_KEY); } catch (e) {}
+    $('btn-settings').classList.remove('blink');
+    $('coach').classList.add('hidden');
+  }
+  $('coach-go').onclick = openSettings;
+  $('coach-later').onclick = () => { coachDismissed = true; $('coach').classList.add('hidden'); }; // ⚙️ keeps blinking until opened
+
   const NEWS_KEY = 'queue-news-seen:' + (BASE || '/');
   const news = window.CHANGELOG || [];
   let seenNews = '';
@@ -545,7 +582,7 @@
   $('btn-news').onclick = openNews;
   $('news-close').onclick = closeNews;
   $('news').addEventListener('click', (e) => { if (e.target.id === 'news') closeNews(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNews(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeNews(); closeSettings(); } });
   renderNewsDot();
 
   load();

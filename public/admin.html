@@ -26,10 +26,26 @@
   <div class="wrap">
     <header class="top-bar">
       <h1>攤主叫號台</h1>
+      <button type="button" class="bell gear hidden" id="btn-settings" aria-label="設定" title="設定">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
       <button type="button" class="bell" id="btn-news" aria-label="更新內容" title="更新內容">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span class="dot hidden" id="news-dot"></span>
       </button>
+      <div class="coach hidden" id="coach" role="dialog" aria-labelledby="coach-title">
+        <h3 id="coach-title">👋 歡迎使用叫號台！</h3>
+        <p>開始叫號前，請先點右上角的 <b>⚙️ 設定</b>：</p>
+        <ol>
+          <li>攤位名稱、Logo、主題色</li>
+          <li>服務項目（來賓取號時選擇）</li>
+          <li>連接你的 Discord 伺服器（選用）</li>
+        </ol>
+        <div class="row">
+          <button type="button" class="btn small" id="coach-go">前往設定</button>
+          <button type="button" class="btn small ghost" id="coach-later">等一下</button>
+        </div>
+      </div>
     </header>
 
     <section id="setup" class="card hidden">
@@ -97,10 +113,16 @@
         </details>
       </div>
 
-      <div class="card">
-        <details id="settings">
-          <summary>⚙️ 設定</summary>
-          <div style="margin-top:12px">
+    </section>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet tall" id="settings">
+      <div class="sheet-head sticky">
+        <h2 id="settings-title">⚙️ 設定</h2>
+        <button type="button" class="btn small ghost" id="settings-close">關閉</button>
+      </div>
+          <div>
             <h3>攤位外觀</h3>
             <div class="logo-edit">
               <img id="logo-preview" class="logo hidden" alt="攤位 Logo" />
@@ -176,9 +198,7 @@
             </div>
             <p class="hint" style="margin-top:8px">重置前請先到「今日統計」下載表格，重置後統計資料會一起清空。</p>
           </div>
-        </details>
-      </div>
-    </section>
+    </div>
   </div>
 
   <div class="sheet-backdrop hidden" id="news" role="dialog" aria-modal="true" aria-labelledby="news-title">
