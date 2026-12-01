@@ -78,6 +78,17 @@ export async function botGuilds(env) {
   const res = await call(env, 'GET', '/users/@me/guilds');
   return res.ok ? (await res.json()).map((g) => ({ id: g.id, name: g.name })) : null;
 }
+/** Like guildTextChannels, but says why it failed: 401 = bad bot token, 403/404 = bot not in server. */
+export async function guildTextChannelsResult(env, guildId) {
+  const res = await call(env, 'GET', `/guilds/${guildId}/channels`);
+  if (!res.ok) {
+    console.log(`discord list channels failed: ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    return { status: res.status };
+  }
+  const list = (await res.json()).filter((c) => c.type === 0).sort((a, b) => a.position - b.position).map((c) => ({ id: c.id, name: c.name }));
+  return { list };
+}
+
 export async function guildTextChannels(env, guildId) {
   const res = await call(env, 'GET', `/guilds/${guildId}/channels`);
   if (!res.ok) return null;

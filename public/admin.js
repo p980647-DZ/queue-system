@@ -132,7 +132,11 @@
       const { channels } = await api('/discord/channels');
       $('dc-channel').innerHTML = `<option value="">（請選擇頻道）</option>` +
         channels.map((c) => `<option value="${esc(c.id)}" ${c.name === s.discordChannel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('');
-    } catch (e) { $('dc-channel').innerHTML = `<option value="">${esc(e.message)}</option>`; }
+    } catch (e) {
+      $('dc-channel').innerHTML = '<option value="">讀不到頻道</option>';
+      $('dc-status').textContent = '⚠️ ' + e.message;
+      dcChannelsFor = null; // try again on the next refresh
+    }
   }
 
   function render(s) {

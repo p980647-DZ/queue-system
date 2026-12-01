@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { generateVapidKeys, sendWebPush } from './webpush.js';
 import { json, err, randomId, randomDigits, hmacToken, readJson, PinGuard, validPin, pinError } from './util.js';
-import { discordEnabled, oauthEnabled, sendDm, sendChannel, postWebhook, WEBHOOK_RE, makeState, botAuthorizeUrl, guildTextChannels, createTextChannel } from './discord.js';
+import { discordEnabled, oauthEnabled, sendDm, sendChannel, postWebhook, WEBHOOK_RE, makeState, botAuthorizeUrl, guildTextChannels, guildTextChannelsResult, createTextChannel } from './discord.js';
 
 /*
  * One Durable Object per booth. The legacy single-booth deployment lives in
@@ -679,8 +679,11 @@ export class QueueDO extends DurableObject {
     }
     if (!own) return err('請先按「連接我的 Discord 伺服器」', 400);
     if (action === 'channels' && method === 'GET') {
-      const list = await guildTextChannels(this.env, this.meta.discordGuildId);
-      return list ? json({ channels: list }) : err('讀不到頻道。機器人可能被移出伺服器了，請重新連接', 502);
+      const r = await guildTextChannelsResult(this.env, this.meta.discordGuildId);
+      if (r.list) return json({ channels: r.list });
+      if (r.status === 401) return err('讀不到頻道：平台的機器人 Token 不正確，請平台管理者重新存入 DISCORD_BOT_TOKEN', 502);
+      if (r.status === 403 || r.status === 404) return err('讀不到頻道：機器人不在這個伺服器裡，請按「換成其他伺服器」重新連接', 502);
+      return err(`讀不到頻道（代碼 ${r.status}），請稍後再試`, 502);
     }
     if (action === 'channel' && method === 'POST') {
       const list = (await guildTextChannels(this.env, this.meta.discordGuildId)) || [];
