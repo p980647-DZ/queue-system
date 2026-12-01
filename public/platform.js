@@ -58,8 +58,31 @@ ${u.admin}
     catch (e) { window.prompt('請手動複製：', text); }
   }
 
+  // Discord server + channel list (for the per-booth channel picker)
+  let dc = { guild: null, channels: [], at: 0 };
+  async function loadDiscordChannels(force) {
+    if (!force && Date.now() - dc.at < 60_000) return;
+    try {
+      const st = await api('/discord');
+      dc.guild = st.enabled ? st.guild : null;
+      dc.channels = dc.guild ? (await api('/discord/channels')).channels : [];
+    } catch (e) { dc.channels = []; }
+    dc.at = Date.now();
+  }
+  function channelPicker(b) {
+    if (!dc.guild) return '';
+    const opts = ['<option value="">（不使用 Discord）</option>']
+      .concat(dc.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === b.discordChannelId ? 'selected' : ''}>#${esc(c.name)}</option>`));
+    if (b.discordChannelId && !dc.channels.some((c) => c.id === b.discordChannelId)) {
+      opts.push(`<option value="${esc(b.discordChannelId)}" selected>#${esc(b.discordChannelName || '已刪除的頻道')}</option>`);
+    }
+    return `<div class="dc-pick"><span>💬 Discord 頻道</span><select data-dc aria-label="${esc(b.name)} 的 Discord 頻道">${opts.join('')}</select>
+      <button class="btn small ghost" data-act="dc-new" style="flex:none">建立新頻道</button></div>`;
+  }
+
   async function loadBooths() {
     try {
+      await loadDiscordChannels();
       const { booths } = await api('/booths');
       show('panel');
       if (!installShown) { installShown = true; Q.installCard($('install-card'), '攤位平台'); }
@@ -73,6 +96,7 @@ ${u.admin}
           ${b.pinConfigured ? '' : '<p class="hint" style="margin:0;color:var(--accent-dark)">⚠️ 攤主還沒設定密碼，請盡快把叫號台網址交給攤主。</p>'}
           <div class="link-row">叫號台 <code>${esc(u.admin)}</code><button class="btn small ghost" data-copy="${esc(u.admin)}">複製</button></div>
           <div class="link-row">來賓頁 <code>${esc(u.guest)}</code><button class="btn small ghost" data-copy="${esc(u.guest)}">複製</button></div>
+          ${channelPicker(b)}
           <div class="row">
             <button class="btn small" data-act="message">複製給攤主的說明</button>
             <a class="btn small secondary" href="${esc(u.admin)}" target="_blank">開啟叫號台</a>
@@ -104,10 +128,31 @@ ${u.admin}
       if (np.length < 4) return toast('密碼至少 4 個字元');
       try { await api(`/booths/${slug}/pin`, { pin: np }); toast('攤主密碼已重設，請告訴攤主新密碼'); box.querySelector('[data-newpin]').value = ''; } catch (err) { toast(err.message); }
     }
+    if (b.dataset.act === 'dc-new') {
+      try {
+        const { channel } = await api('/discord/channels', { name: booth.name });
+        await api(`/booths/${slug}/discord`, { channelId: channel.id });
+        toast(`已建立 #${channel.name} 並指定給「${booth.name}」`);
+        await loadDiscordChannels(true);
+        loadBooths();
+      } catch (err) { toast(err.message); }
+      return;
+    }
     if (b.dataset.act === 'delete') {
       if (!confirm(`確定要刪除「${booth.name}」嗎？所有號碼和統計資料都會刪除，無法復原。`)) return;
       try { await api(`/booths/${slug}/delete`, {}); toast('已刪除'); loadBooths(); } catch (err) { toast(err.message); }
     }
+  });
+
+  $('booths').addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-dc]');
+    if (!sel) return;
+    const slug = sel.closest('.booth').dataset.slug;
+    try {
+      const r = await api(`/booths/${slug}/discord`, { channelId: sel.value || null });
+      toast(r.channel ? `已指定 #${r.channel.name}` : '已取消這個攤位的 Discord 通知');
+      loadBooths();
+    } catch (err) { toast(err.message); }
   });
 
   $('create-form').onsubmit = async (e) => {
@@ -144,24 +189,33 @@ ${u.admin}
   async function loadDiscord() {
     try {
       const d = await api('/discord');
-      const step = (done, text) => `<li style="margin-bottom:8px">${done ? '✅' : '⬜'} ${text}</li>`;
+      const step = (done, text) => `<li style="margin-bottom:12px">${done ? '✅' : '⬜'} ${text}</li>`;
+      const copyRow = (v) => `<div class="link-row" style="margin-top:4px"><code>${esc(v)}</code><button class="btn small ghost" data-copy="${esc(v)}">複製</button></div>`;
+      let guildPicker = '';
+      if (d.enabled) {
+        try {
+          const { guilds } = await api('/discord/guilds');
+          guildPicker = guilds.length
+            ? `<div class="row" style="margin-top:6px"><select id="dc-guild">${guilds.map((g) => `<option value="${esc(g.id)}" ${d.guild && d.guild.id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+               <button class="btn small secondary" id="btn-dc-guild" style="flex:none">使用這個伺服器</button></div>`
+            : '<div class="hint" style="margin:4px 0 0">機器人還沒加入任何伺服器，請先完成上一步。</div>';
+        } catch (e) { guildPicker = `<div class="hint" style="margin:4px 0 0">${esc(e.message)}</div>`; }
+      }
       $('discord-body').innerHTML = `
-        <p class="muted" style="margin-top:0">設定好之後，來賓可以選擇用 Discord 私訊接收叫號通知，所有攤位共用一個機器人。</p>
+        <p class="muted" style="margin-top:0">你建立一個 Discord 伺服器，裡面每個攤位一個頻道。來賓取號後按「用 Discord 接收通知」授權一次，就會自動加入伺服器；叫到號時，系統在那個攤位的頻道 @ 他，手機鎖定也會跳通知。</p>
         <ol style="list-style:none;padding:0;margin:0">
-          ${step(d.enabled, `在電腦終端機存入 Discord 的資料（見下方指令）${d.enabled ? '' : '<br /><span class="hint">完成後重新整理這一頁</span>'}`)}
-          ${step(false, `到 Discord Developer Portal → General Information，把 <b>Interactions Endpoint URL</b> 設成：<div class="link-row" style="margin-top:4px"><code>${esc(d.interactionsUrl)}</code><button class="btn small ghost" data-copy="${esc(d.interactionsUrl)}">複製</button></div>`)}
-          ${step(d.commandsRegistered, `註冊 <b>/叫號</b> 指令 ${d.enabled ? '<button class="btn small secondary" id="btn-dc-register">註冊</button>' : ''}`)}
-          ${step(false, d.enabled ? `<a href="${esc(d.botInvite)}" target="_blank" rel="noopener">邀請機器人進你的伺服器</a>` : '邀請機器人進你的伺服器')}
-          ${step(Boolean(d.serverInvite), `伺服器邀請連結（給來賓加入用）：${d.serverInvite ? esc(d.serverInvite) : '尚未設定'}`)}
-        </ol>
-        ${d.enabled ? '' : `<p class="hint" style="margin-top:8px">在 queue-system 資料夾依序執行，每一行會要你貼上對應的值：</p>
-        <pre style="white-space:pre-wrap;background:#fdf5f0;padding:10px;border-radius:10px;font-size:0.8rem">npx wrangler secret put DISCORD_APPLICATION_ID --name booth-amy
-npx wrangler secret put DISCORD_PUBLIC_KEY --name booth-amy
+          ${step(d.enabled, `存入 Discord 機器人的資料${d.enabled ? '' : `：在電腦的 queue-system 資料夾依序執行，每一行貼上對應的值
+            <pre style="white-space:pre-wrap;background:var(--accent-tint);padding:10px;border-radius:10px;font-size:0.78rem;margin:6px 0 0">npx wrangler secret put DISCORD_APPLICATION_ID --name booth-amy
 npx wrangler secret put DISCORD_BOT_TOKEN --name booth-amy
-npx wrangler secret put DISCORD_INVITE_URL --name booth-amy</pre>`}`;
-      const reg = $('btn-dc-register');
-      if (reg) reg.onclick = async () => {
-        try { await api('/discord/register', {}); toast('已註冊 /叫號 指令'); loadDiscord(); } catch (e) { toast(e.message); }
+npx wrangler secret put DISCORD_CLIENT_SECRET --name booth-amy</pre><span class="hint">完成後重新整理這一頁。</span>`}`)}
+          ${step(false, `到 Discord Developer Portal → <b>OAuth2</b> → <b>Redirects</b>，按「Add Redirect」貼上這個網址，再按 Save：${copyRow(d.redirectUrl)}`)}
+          ${step(false, d.botReady ? `<a href="${esc(d.botInvite)}" target="_blank" rel="noopener">邀請機器人進你的 Discord 伺服器</a>（要有該伺服器的「管理伺服器」權限）` : '邀請機器人進你的 Discord 伺服器')}
+          ${step(Boolean(d.guild), `選擇平台使用的伺服器${d.guild ? `：<b>${esc(d.guild.name)}</b>` : ''}${guildPicker}`)}
+          ${step(false, '到上方「所有攤位」，在每個攤位的「💬 Discord 頻道」選擇頻道，或按「建立新頻道」')}
+        </ol>`;
+      const g = $('btn-dc-guild');
+      if (g) g.onclick = async () => {
+        try { const r = await api('/discord/guild', { id: $('dc-guild').value }); toast(`已設定伺服器：${r.guild.name}`); await loadDiscordChannels(true); loadDiscord(); loadBooths(); } catch (e) { toast(e.message); }
       };
       $('discord-body').querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copy(b.dataset.copy, '已複製')));
     } catch (e) { $('discord-body').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
@@ -171,7 +225,7 @@ npx wrangler secret put DISCORD_INVITE_URL --name booth-amy</pre>`}`;
   $('btn-refresh').onclick = loadBooths;
   // keep the list fresh while the page is open (skip while the owner is typing)
   setInterval(() => {
-    if (pin && !$('panel').classList.contains('hidden') && document.visibilityState === 'visible' && !document.activeElement.matches('input')) loadBooths();
+    if (pin && !$('panel').classList.contains('hidden') && document.visibilityState === 'visible' && !document.activeElement.matches('input, select')) loadBooths();
   }, 30000);
   $('btn-logout').onclick = () => { pin = ''; savePin(''); show('login'); };
   $('btn-pin').onclick = async () => {

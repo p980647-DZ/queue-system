@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, err, readJson, PinGuard, validPin, pinError, SLUG_RE, RESERVED_SLUGS } from './util.js';
-import { discordEnabled, registerCommands, botInviteUrl } from './discord.js';
+import { discordEnabled, oauthEnabled, interactionsEnabled, registerCommands, botInviteUrl, botGuilds, guildTextChannels, createTextChannel, redirectUri } from './discord.js';
 
 /*
  * Platform registry: the deployment owner creates and manages booths here
@@ -15,6 +15,7 @@ export class PlatformDO extends DurableObject {
       this.auth = (await ctx.storage.get('auth')) || null;
       this.booths = (await ctx.storage.get('booths')) || {}; // slug -> { name, createdAt }
       this.vapid = (await ctx.storage.get('vapid')) || null;
+      this.discordGuild = (await ctx.storage.get('discordGuild')) || null; // { id, name } — the platform's Discord server
     });
   }
 
@@ -52,6 +53,7 @@ export class PlatformDO extends DurableObject {
     const body = await readJson(request);
 
     if (path === '/_internal/vapid') return json(await this.getVapid());
+    if (path === '/_internal/discord-config') return json({ guildId: this.discordGuild ? this.discordGuild.id : null });
 
     if (path === '/api/platform/status') return json({ pinConfigured: this.pinConfigured() });
     if (path === '/api/platform/setup' && method === 'POST') {
@@ -92,7 +94,7 @@ export class PlatformDO extends DurableObject {
       return json({ slug, name }, 201);
     }
 
-    const m = path.match(/^\/api\/platform\/booths\/([a-z0-9-]+)\/(delete|pin)$/);
+    const m = path.match(/^\/api\/platform\/booths\/([a-z0-9-]+)\/(delete|pin|discord)$/);
     if (m && method === 'POST') {
       const slug = m[1];
       if (!this.booths[slug]) return err('找不到這個攤位', 404);
@@ -102,25 +104,62 @@ export class PlatformDO extends DurableObject {
         await this.saveBooths();
         return json({ ok: true });
       }
+      if (m[2] === 'discord') {
+        let channel = null;
+        if (body.channelId) {
+          if (!this.discordGuild) return err('請先選擇平台的 Discord 伺服器', 400);
+          const list = (await guildTextChannels(this.env, this.discordGuild.id)) || [];
+          channel = list.find((c) => c.id === String(body.channelId));
+          if (!channel) return err('找不到這個頻道', 400);
+        }
+        await this.call(slug, 'discord-channel', channel ? { guildId: this.discordGuild.id, channelId: channel.id, channelName: channel.name } : {});
+        return json({ ok: true, channel });
+      }
       const res = await this.call(slug, 'setpin', { pin: body.pin });
       return res.ok ? json({ ok: true }) : err(res.data.error || '設定失敗', res.status);
     }
 
+    // ----- Discord: one platform server, one channel per booth -----
     if (path === '/api/platform/discord' && method === 'GET') {
-      const on = discordEnabled(this.env);
+      const origin = new URL(request.url).origin;
       return json({
-        enabled: on,
-        serverInvite: this.env.DISCORD_INVITE_URL || '',
-        botInvite: on ? botInviteUrl(this.env) : '',
-        interactionsUrl: new URL('/api/discord/interactions', request.url).toString(),
-        commandsRegistered: Boolean(await this.ctx.storage.get('discordCommands')),
+        botReady: discordEnabled(this.env),
+        enabled: oauthEnabled(this.env),
+        redirectUrl: redirectUri(origin),
+        botInvite: discordEnabled(this.env) ? botInviteUrl(this.env) : '',
+        guild: this.discordGuild,
+        interactions: interactionsEnabled(this.env),
       });
     }
+    if (path === '/api/platform/discord/guilds' && method === 'GET') {
+      if (!discordEnabled(this.env)) return err('還沒存入 Discord 機器人的資料', 400);
+      const list = await botGuilds(this.env);
+      return list ? json({ guilds: list }) : err('讀取伺服器失敗，請確認 Bot Token 正確', 502);
+    }
+    if (path === '/api/platform/discord/guild' && method === 'POST') {
+      const list = discordEnabled(this.env) ? await botGuilds(this.env) : null;
+      const g = list && list.find((x) => x.id === String(body.id));
+      if (!g) return err('找不到這個伺服器，請先把機器人邀請進去', 400);
+      this.discordGuild = g;
+      await this.ctx.storage.put('discordGuild', g);
+      return json({ guild: g });
+    }
+    if (path === '/api/platform/discord/channels') {
+      if (!this.discordGuild) return err('請先選擇平台的 Discord 伺服器', 400);
+      if (method === 'POST') {
+        const name = String(body.name || '').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 90);
+        if (!name) return err('請輸入頻道名稱', 400);
+        const ch = await createTextChannel(this.env, this.discordGuild.id, name);
+        return ch ? json({ channel: ch }) : err('建立頻道失敗，請確認機器人有「管理頻道」權限', 502);
+      }
+      const list = await guildTextChannels(this.env, this.discordGuild.id);
+      return list ? json({ channels: list }) : err('讀取頻道失敗，請確認機器人還在伺服器裡', 502);
+    }
+
     if (path === '/api/platform/discord/register' && method === 'POST') {
-      if (!discordEnabled(this.env)) return err('還沒設定 Discord 的三組資料', 400);
+      if (!interactionsEnabled(this.env)) return err('還沒設定 DISCORD_PUBLIC_KEY', 400);
       const r = await registerCommands(this.env);
-      if (!r.ok) return err(`註冊指令失敗（${r.status}），請確認 Bot Token 和 Application ID 正確`, 502);
-      await this.ctx.storage.put('discordCommands', Date.now());
+      if (!r.ok) return err(`註冊指令失敗（${r.status}）`, 502);
       return json({ ok: true });
     }
 

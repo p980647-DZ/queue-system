@@ -132,6 +132,14 @@
     $('poster-link').href = BASE + '/poster';
     $('btn-pin').disabled = s.pinFromEnv;
 
+    const dcOn = Boolean(s.discordChannel);
+    $('dc-status').textContent = dcOn
+      ? (s.discordReady ? `✅ 已開通：#${s.discordChannel}` : `頻道：#${s.discordChannel}（平台還沒完成 Discord 設定，來賓暫時看不到這個選項）`)
+      : '尚未開通。想使用的話，請聯絡平台管理者幫你的攤位指定 Discord 頻道。';
+    $('btn-webhook-test').classList.toggle('hidden', !dcOn && !s.discordWebhookSet);
+    $('dc-open').classList.toggle('hidden', !s.discordChannelUrl);
+    if (s.discordChannelUrl) $('dc-open').href = s.discordChannelUrl;
+
     fill('list-called', called, calledCard, '目前沒有處理中的來賓。按下方「叫下一號」開始。');
     fill('list-waiting', waiting, (t) => queueRow(t, [['叫這號', 'secondary', (x) => act(x, 'call')], ['補發', 'ghost', showReissue]]), '目前沒有人在等待');
     fill('list-skipped', skipped, (t) => queueRow(t, [
@@ -153,8 +161,6 @@
       $('set-auto-skip').checked = s.autoSkip;
       $('set-join-mode').value = s.joinMode;
       $('set-rotate').value = s.rotateMinutes;
-      $('set-webhook').placeholder = s.discordWebhookSet ? '已設定（要更換才貼上新網址）' : '貼上頻道的 Webhook 網址';
-      $('webhook-status').textContent = s.discordWebhookSet ? '✅ 已連上 Discord 頻道' : '尚未設定';
     }
   }
   setInterval(() => { if (state && !$('panel').classList.contains('hidden')) render(state); }, 15000); // keep "已叫 N 分" fresh
@@ -369,9 +375,7 @@
         autoSkip: $('set-auto-skip').checked,
         joinMode: $('set-join-mode').value,
         rotateMinutes: parseInt($('set-rotate').value, 10),
-        ...($('set-webhook').value.trim() ? { discordWebhook: $('set-webhook').value.trim() } : {}),
       }));
-      $('set-webhook').value = '';
       document.activeElement.blur();
       toast('已儲存');
     } catch (e) { toast(e.message); }
@@ -404,10 +408,7 @@
   $('btn-webhook-test').onclick = async () => {
     try { await api('/discord-test', {}); toast('已傳送測試訊息到 Discord 頻道'); } catch (e) { toast(e.message); }
   };
-  $('btn-webhook-clear').onclick = async () => {
-    if (!confirm('確定要取消 Discord 頻道公告嗎？')) return;
-    try { render(await api('/settings', { discordWebhook: '' })); toast('已取消頻道公告'); } catch (e) { toast(e.message); }
-  };
+
 
   $('btn-pause').onclick = async () => {
     try { render(await api('/settings', { paused: !state.paused })); } catch (e) { toast(e.message); }

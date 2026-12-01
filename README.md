@@ -54,25 +54,26 @@
 
 ## Discord 設定（選用）
 
-### 來賓私訊通知（架設者設定一次，所有攤位共用）
-1. 到 https://discord.com/developers/applications 建立 Application，在「Bot」頁面按 Reset Token 取得 **Bot Token**
-2. 在「General Information」複製 **Application ID** 和 **Public Key**
-3. 在 Discord 建立活動用的伺服器，建立一個「永不過期」的邀請連結
-4. 在 queue-system 資料夾依序執行，每一行貼上對應的值（Token 不要貼在其他地方）：
+架設者建立**一個** Discord 伺服器，裡面每個攤位一個頻道。來賓取號後按「用 Discord 接收通知」授權一次，就會自動加入伺服器並連結號碼牌；快輪到、叫到號、過號時，系統在該攤位的頻道 @ 他，手機鎖定也會跳通知。沒有連結 Discord 的來賓，頻道也會顯示「叫到幾號、買了什麼」給小幫手看。
+
+1. 到 https://discord.com/developers/applications 建立 Application
+   - General Information：複製 **Application ID**
+   - OAuth2：複製 **Client Secret**（按 Reset Secret）
+   - Bot：按 Reset Token 取得 **Bot Token**
+2. 在 queue-system 資料夾依序執行，每一行貼上對應的值：
    ```bash
    npx wrangler secret put DISCORD_APPLICATION_ID --name booth-amy
-   npx wrangler secret put DISCORD_PUBLIC_KEY --name booth-amy
    npx wrangler secret put DISCORD_BOT_TOKEN --name booth-amy
-   npx wrangler secret put DISCORD_INVITE_URL --name booth-amy
+   npx wrangler secret put DISCORD_CLIENT_SECRET --name booth-amy
    ```
-5. 回到 Developer Portal → General Information，把 **Interactions Endpoint URL** 設成 `https://你的網址/api/discord/interactions`，按 Save
-6. 打開平台頁 →「💬 Discord 通知設定」→ 按「註冊」，再點「邀請機器人進你的伺服器」
+3. Developer Portal → OAuth2 → Redirects，加入 `https://你的網址/api/discord/callback`
+4. 打開平台頁 →「💬 Discord 通知設定」：
+   - 點「邀請機器人進你的 Discord 伺服器」（會要求：檢視頻道、傳送訊息、建立邀請、管理頻道）
+   - 選擇平台使用的伺服器
+5. 在「所有攤位」幫每個攤位選頻道，或按「建立新頻道」
 
-來賓取號後，頁面會出現「用 Discord 接收通知」與綁定碼，在伺服器輸入 `/叫號` 貼上綁定碼就完成。
-來賓要開啟「允許來自伺服器成員的私人訊息」，機器人才能私訊他（綁定時若失敗會提示）。
-
-### 攤位頻道公告（攤主自己設定）
-攤主叫號台 → ⚙️ 設定 →「Discord 叫號公告頻道」，貼上頻道的 Webhook 網址（頻道 → 編輯頻道 → 整合 → Webhook）。
+攤主不用做任何設定；叫號台「⚙️ 設定 → Discord 叫號通知」會顯示目前的頻道。
+來賓不要把伺服器設成靜音，被 @ 時才會跳通知。
 
 ## 更新通知（攤主叫號台右上角 🔔）
 

@@ -4,9 +4,15 @@
  *   - booths can post call announcements to a channel webhook
  * Uses HTTP interactions (no gateway connection), so it runs on Workers.
  *
- * Settings (Cloudflare secrets / variables):
- *   DISCORD_APPLICATION_ID, DISCORD_PUBLIC_KEY, DISCORD_BOT_TOKEN  required for guest DMs
- *   DISCORD_INVITE_URL   invite link to the Discord server guests should join
+ * Main flow: the platform owner runs ONE Discord server with a channel per
+ * booth. A guest taps "用 Discord 接收通知" on their ticket, authorises once
+ * (OAuth2: identify + guilds.join), is added to the server automatically and
+ * linked to the ticket; calls then @mention them in the booth's channel, so
+ * the phone notifies even when locked.
+ *
+ * Settings (Cloudflare secrets):
+ *   DISCORD_APPLICATION_ID, DISCORD_BOT_TOKEN, DISCORD_CLIENT_SECRET  required
+ *   DISCORD_PUBLIC_KEY   optional, only for the older /叫號 slash command
  */
 
 export const COMMAND_NAME = '叫號';
@@ -14,7 +20,15 @@ export const OPTION_NAME = '綁定碼';
 
 const api = (env) => env.DISCORD_API_BASE || 'https://discord.com/api/v10';
 
-export const discordEnabled = (env) => Boolean(env.DISCORD_APPLICATION_ID && env.DISCORD_PUBLIC_KEY && env.DISCORD_BOT_TOKEN);
+/** Bot can post / DM. */
+export const discordEnabled = (env) => Boolean(env.DISCORD_APPLICATION_ID && env.DISCORD_BOT_TOKEN);
+/** Guests can link with "用 Discord 接收通知". */
+export const oauthEnabled = (env) => Boolean(discordEnabled(env) && env.DISCORD_CLIENT_SECRET);
+/** Older /叫號 slash command. */
+export const interactionsEnabled = (env) => Boolean(discordEnabled(env) && env.DISCORD_PUBLIC_KEY);
+
+// View Channels + Send Messages + Create Invite (needed to add guests) + Manage Channels (create booth channels)
+export const BOT_PERMISSIONS = 1024 + 2048 + 1 + 16;
 
 export const WEBHOOK_RE = /^https:\/\/(?:canary\.|ptb\.)?(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
@@ -45,6 +59,98 @@ async function call(env, method, path, body) {
     headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+
+/** Post in a channel; `mention` = user id to ping (only that user is notified). */
+export async function sendChannel(env, channelId, content, mention) {
+  try {
+    const res = await call(env, 'POST', `/channels/${channelId}/messages`, {
+      content,
+      allowed_mentions: mention ? { users: [mention] } : { parse: [] },
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (e) {
+    return { ok: false, status: 0 };
+  }
+}
+
+export async function botGuilds(env) {
+  const res = await call(env, 'GET', '/users/@me/guilds');
+  return res.ok ? (await res.json()).map((g) => ({ id: g.id, name: g.name })) : null;
+}
+export async function guildTextChannels(env, guildId) {
+  const res = await call(env, 'GET', `/guilds/${guildId}/channels`);
+  if (!res.ok) return null;
+  return (await res.json())
+    .filter((c) => c.type === 0)
+    .sort((a, b) => a.position - b.position)
+    .map((c) => ({ id: c.id, name: c.name }));
+}
+export async function createTextChannel(env, guildId, name) {
+  const res = await call(env, 'POST', `/guilds/${guildId}/channels`, { name, type: 0 });
+  return res.ok ? (({ id, name: n }) => ({ id, name: n }))(await res.json()) : null;
+}
+
+// ---------- guest linking (OAuth2) ----------
+export const redirectUri = (origin) => `${origin}/api/discord/callback`;
+
+async function hmacB64(secret, msg) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg)));
+  let s = '';
+  for (const b of sig) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const b64 = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = (str) => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+
+/** Signed, short-lived state so the callback knows which ticket to link. */
+export async function makeState(env, slug, ticketId) {
+  const body = b64(JSON.stringify({ s: slug, t: ticketId, e: Date.now() + 15 * 60_000 }));
+  return `${body}.${await hmacB64(env.DISCORD_CLIENT_SECRET, body)}`;
+}
+export async function readState(env, state) {
+  const [body, sig] = String(state || '').split('.');
+  if (!body || !sig || sig !== (await hmacB64(env.DISCORD_CLIENT_SECRET, body))) return null;
+  try {
+    const d = JSON.parse(unb64(body));
+    return d.e > Date.now() ? { slug: d.s, ticketId: d.t } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function authorizeUrl(env, origin, state) {
+  const u = new URL('https://discord.com/oauth2/authorize');
+  u.searchParams.set('client_id', env.DISCORD_APPLICATION_ID);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('redirect_uri', redirectUri(origin));
+  u.searchParams.set('scope', 'identify guilds.join');
+  u.searchParams.set('state', state);
+  return u.toString();
+}
+
+/** Exchange the code, read the user, add them to the server. */
+export async function completeLink(env, origin, code, guildId) {
+  const tok = await fetch(api(env) + '/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: env.DISCORD_APPLICATION_ID,
+      client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri(origin),
+    }),
+  });
+  if (!tok.ok) return { error: 'token' };
+  const { access_token } = await tok.json();
+  const me = await fetch(api(env) + '/users/@me', { headers: { Authorization: `Bearer ${access_token}` } });
+  if (!me.ok) return { error: 'user' };
+  const user = await me.json();
+  const join = await call(env, 'PUT', `/guilds/${guildId}/members/${user.id}`, { access_token });
+  if (!(join.status === 201 || join.status === 204)) return { error: 'join', status: join.status };
+  return { userId: user.id, name: user.global_name || user.username || '' };
 }
 
 /** Send a direct message. Fails with 403 when the user doesn't allow DMs from server members. */
@@ -89,7 +195,7 @@ export async function registerCommands(env) {
 }
 
 export const botInviteUrl = (env) =>
-  `https://discord.com/oauth2/authorize?client_id=${env.DISCORD_APPLICATION_ID}&scope=bot%20applications.commands&permissions=0`;
+  `https://discord.com/oauth2/authorize?client_id=${env.DISCORD_APPLICATION_ID}&scope=bot%20applications.commands&permissions=${BOT_PERMISSIONS}`;
 
 /** Parse a binding code like "deer-4-5103" (booth slug, ticket number, 4-digit code). */
 export function parseBindCode(text) {
@@ -102,7 +208,7 @@ const reply = (content) =>
 
 /** Handle POST /api/discord/interactions. `boothStub(slug)` returns the booth Durable Object. */
 export async function handleInteraction(request, env, boothStub, isValidSlug) {
-  if (!discordEnabled(env)) return new Response('Discord not configured', { status: 404 });
+  if (!interactionsEnabled(env)) return new Response('Discord not configured', { status: 404 });
   const body = await verifyInteraction(request, env.DISCORD_PUBLIC_KEY);
   if (body === null) return new Response('invalid request signature', { status: 401 });
   const i = JSON.parse(body);

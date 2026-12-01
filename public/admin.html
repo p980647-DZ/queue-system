@@ -141,11 +141,12 @@
             <p class="hint">選「現場動態」時，海報只能看叫號進度。取號要用上方「顯示取號 QR code」給付完款的來賓掃。</p>
 
             <hr class="sep" />
-            <label class="field">Discord 叫號公告頻道（選用）<input id="set-webhook" autocomplete="off" autocapitalize="none" /></label>
-            <p class="hint">每次叫號會自動在這個頻道發「叫到 12 號｜購買項目」，方便小幫手查看。設定方式：Discord 頻道 → 編輯頻道 → 整合 → Webhook → 新增 → 複製網址。狀態：<span id="webhook-status"></span></p>
+            <h3>Discord 叫號通知</h3>
+            <p style="margin:0 0 8px;font-weight:700" id="dc-status"></p>
+            <p class="hint">開通後，來賓取號時可以選「用 Discord 接收通知」。叫到號時，系統會在你的攤位頻道 @ 那位來賓，他的手機鎖定也會跳出通知。沒有用 Discord 的來賓，頻道也會顯示「叫到幾號、買了什麼」，方便小幫手一起看。頻道由平台管理者幫你設定，你不用做任何事。</p>
             <div class="row" style="margin-bottom:12px">
-              <button class="btn small secondary" id="btn-webhook-test">傳送測試訊息</button>
-              <button class="btn small ghost" id="btn-webhook-clear">取消頻道公告</button>
+              <a class="btn small secondary hidden" id="dc-open" target="_blank" rel="noopener">打開 Discord 頻道</a>
+              <button type="button" class="btn small secondary hidden" id="btn-webhook-test">傳送測試訊息</button>
             </div>
 
             <div class="row">
