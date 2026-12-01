@@ -39,7 +39,7 @@ async function discordCallback(request, env, url) {
   const target = await (await boothStub(env, st.slug).fetch('https://internal/_internal/discord-target', { method: 'POST' })).json();
   if (!target.guildId) return back('off');
   const r = await completeLink(env, url.origin, url.searchParams.get('code'), target.guildId);
-  if (r.error) return back(r.error === 'join' ? 'join' : 'fail');
+  if (r.error) return back(r.error === 'join' ? 'join' : `fail&why=${r.error}${r.status ? '-' + r.status : ''}`);
   const res = await boothStub(env, st.slug).fetch('https://internal/_internal/discord-link', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -51,8 +51,8 @@ async function discordCallback(request, env, url) {
 async function discordOwnerCallback(env, url, st) {
   const back = (reason) => Response.redirect(`${url.origin}/b/${st.slug}/admin?discord=${reason}`, 302);
   if (url.searchParams.get('error') || !url.searchParams.get('code')) return back('cancel');
-  const r = await completeBotAuth(env, url.origin, url.searchParams.get('code'));
-  if (r.error) return back('fail');
+  const r = await completeBotAuth(env, url.origin, url.searchParams.get('code'), url.searchParams.get('guild_id'));
+  if (r.error) return back(`fail&why=${r.error}${r.status ? '-' + r.status : ''}`);
   const res = await boothStub(env, st.slug).fetch('https://internal/_internal/discord-owner-guild', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

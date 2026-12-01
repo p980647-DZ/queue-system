@@ -236,7 +236,8 @@
   };
   if (params.get('discord')) {
     const r = params.get('discord');
-    setTimeout(() => toast(DISCORD_RESULT[r] || DISCORD_RESULT.fail), 600);
+    const why = params.get('why');
+    setTimeout(() => toast((DISCORD_RESULT[r] || DISCORD_RESULT.fail) + (r === 'fail' && why ? `（代碼 ${why}）` : '')), 600);
     if (r === 'ok') Q.haptic([20, 40, 20]);
   }
 

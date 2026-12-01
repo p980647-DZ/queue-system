@@ -450,8 +450,17 @@
     const r = q.get('discord');
     if (r) {
       history.replaceState(null, '', location.pathname);
-      const msg = { connected: '已連接你的 Discord 伺服器 ✅ 請選擇叫號用的頻道', cancel: '你取消了 Discord 授權', fail: '連接失敗，請再試一次' }[r] || '連接失敗，請再試一次';
+      const why = (q.get('why') || '').split('-')[0];
+      const WHY = {
+        secret: 'Discord 拒絕了這次連接：平台的 Client Secret 或 Application ID 不正確。請平台管理者重新存入 DISCORD_CLIENT_SECRET 後再試。',
+        grant: '授權碼無效：平台的 Redirect 網址可能沒有存好，或停留太久。請平台管理者確認 Redirect 網址，再試一次。',
+        guild: 'Discord 沒有回傳你選的伺服器。請再試一次，並確認在 Discord 畫面選了伺服器、你有那個伺服器的「管理伺服器」權限。',
+      };
+      const msg = r === 'connected' ? '已連接你的 Discord 伺服器 ✅ 請選擇叫號用的頻道'
+        : r === 'cancel' ? '你取消了 Discord 授權'
+        : (WHY[why] || `連接失敗，請再試一次${q.get('why') ? `（代碼 ${q.get('why')}）` : ''}`);
       setTimeout(() => {
+        if (r === 'fail') { $('settings').open = true; $('dc-status').textContent = '⚠️ ' + msg; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         toast(msg);
         if (r === 'connected') { $('settings').open = true; $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       }, 700);

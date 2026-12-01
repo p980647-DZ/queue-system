@@ -140,7 +140,8 @@ export function botAuthorizeUrl(env, origin, state) {
   u.searchParams.set('client_id', env.DISCORD_APPLICATION_ID);
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('redirect_uri', redirectUri(origin));
-  u.searchParams.set('scope', 'bot');
+  // "guilds" lets us double-check the chosen server if Discord's token reply leaves it out
+  u.searchParams.set('scope', 'bot guilds');
   u.searchParams.set('permissions', String(BOT_PERMISSIONS));
   u.searchParams.set('state', state);
   return u.toString();
@@ -150,7 +151,18 @@ export function botAuthorizeUrl(env, origin, state) {
  * Finish the owner's bot authorisation. The server comes from Discord's token
  * response (not the URL), so nobody can claim a server they don't manage.
  */
-export async function completeBotAuth(env, origin, code) {
+/** Turn a failed token exchange into a reason the owner screen can explain. */
+async function tokenError(res) {
+  const body = await res.text().catch(() => '');
+  let code = '';
+  try { code = JSON.parse(body).error || ''; } catch (e) {}
+  console.log(`discord token exchange failed: ${res.status} ${body.slice(0, 300)}`);
+  if (code === 'invalid_client' || res.status === 401) return { error: 'secret', status: res.status };
+  if (code === 'invalid_grant') return { error: 'grant', status: res.status };
+  return { error: 'token', status: res.status };
+}
+
+export async function completeBotAuth(env, origin, code, urlGuildId) {
   const tok = await fetch(api(env) + '/oauth2/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -162,10 +174,22 @@ export async function completeBotAuth(env, origin, code) {
       redirect_uri: redirectUri(origin),
     }),
   });
-  if (!tok.ok) return { error: 'token' };
+  if (!tok.ok) return tokenError(tok);
   const data = await tok.json();
-  if (!data.guild || !data.guild.id) return { error: 'guild' };
-  return { guildId: String(data.guild.id), guildName: String(data.guild.name || '') };
+  if (data.guild && data.guild.id) return { guildId: String(data.guild.id), guildName: String(data.guild.name || '') };
+  // fallback: confirm with the owner's own server list that they manage the server they picked
+  if (urlGuildId && data.access_token) {
+    const res = await fetch(api(env) + '/users/@me/guilds', { headers: { Authorization: `Bearer ${data.access_token}` } });
+    if (res.ok) {
+      const g = (await res.json()).find((x) => String(x.id) === String(urlGuildId));
+      const MANAGE_GUILD = 0x20n, ADMINISTRATOR = 0x8n;
+      if (g && (g.owner || (BigInt(g.permissions || 0) & (MANAGE_GUILD | ADMINISTRATOR)))) {
+        return { guildId: String(g.id), guildName: String(g.name || '') };
+      }
+    }
+  }
+  console.log(`discord bot auth: no server in reply (scope=${data.scope || ''})`);
+  return { error: 'guild' };
 }
 
 /** Exchange the code, read the user, add them to the server. */
@@ -181,7 +205,7 @@ export async function completeLink(env, origin, code, guildId) {
       redirect_uri: redirectUri(origin),
     }),
   });
-  if (!tok.ok) return { error: 'token' };
+  if (!tok.ok) return tokenError(tok);
   const { access_token } = await tok.json();
   const me = await fetch(api(env) + '/users/@me', { headers: { Authorization: `Bearer ${access_token}` } });
   if (!me.ok) return { error: 'user' };
