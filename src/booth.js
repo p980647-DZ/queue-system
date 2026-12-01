@@ -23,12 +23,16 @@ const DEFAULT_META = {
   joinMode: 'open', // 'open' = fixed poster QR, 'rotating' = QR changes every few minutes
   rotateMinutes: 5,
   items: DEFAULT_ITEMS,
+  themeColor: '#ee6f57',
+  logoVersion: null, // logo image lives in storage key "logo"
   itemsRequired: true,
   paused: false,
   doneCount: 0,
 };
 
 const MIN = 60_000;
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+const LOGO_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 
 export const itemsText = (items) =>
   (items || []).map((i) => (i.qty > 1 ? `${i.name}×${i.qty}` : i.name)).join('、');
@@ -60,6 +64,9 @@ export class QueueDO extends DurableObject {
   }
   get base() {
     return this.meta.base || '';
+  }
+  get logoUrl() {
+    return this.meta.logoVersion ? `${this.base}/api/logo?v=${this.meta.logoVersion}` : null;
   }
 
   async getVapid() {
@@ -128,6 +135,9 @@ export class QueueDO extends DurableObject {
       nowServing: this.meta.nowServing,
       notifyAhead: this.meta.notifyAhead,
       boothName: this.meta.boothName,
+      aheadAtJoin: t.aheadAtJoin ?? null,
+      themeColor: this.meta.themeColor,
+      logo: this.logoUrl,
     };
   }
 
@@ -144,6 +154,8 @@ export class QueueDO extends DurableObject {
       items: this.meta.items,
       itemsRequired: this.meta.itemsRequired,
       joinMode: this.meta.joinMode,
+      themeColor: this.meta.themeColor,
+      logo: this.logoUrl,
       discord: discordEnabled(this.env) ? { enabled: true, invite: this.env.DISCORD_INVITE_URL || '' } : { enabled: false },
     };
   }
@@ -168,6 +180,8 @@ export class QueueDO extends DurableObject {
       doneCount: m.doneCount,
       pinFromEnv: Boolean(this.isMain && this.env.ADMIN_PIN),
       discordWebhookSet: Boolean(m.discordWebhook),
+      themeColor: m.themeColor,
+      logo: this.logoUrl,
       tickets: [...this.tickets.values()]
         .filter((t) => t.status !== 'done')
         .sort((a, b) => a.number - b.number)
@@ -355,6 +369,14 @@ export class QueueDO extends DurableObject {
     }
 
     if (path === '/api/config' && method === 'GET') return json(await this.publicConfig());
+    if (path === '/api/logo' && method === 'GET') {
+      const logo = await this.ctx.storage.get('logo');
+      if (!logo) return err('沒有 Logo', 404);
+      const bin = atob(logo.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { headers: { 'Content-Type': logo.type, 'Cache-Control': 'public, max-age=31536000, immutable' } });
+    }
 
     // ----- guest -----
     if (path === '/api/tickets' && method === 'POST') return this.takeTicket(body);
@@ -457,8 +479,8 @@ export class QueueDO extends DurableObject {
         scope: `${this.base}/`,
         display: 'standalone',
         background_color: '#fdf1e6',
-        theme_color: '#ee6f57',
-        icons: icons(''),
+        theme_color: this.meta.themeColor,
+        icons: this.logoUrl ? [{ src: this.logoUrl, sizes: '384x384', purpose: 'any' }, ...icons('')] : icons(''),
       };
     }
     return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json' } });
@@ -494,7 +516,8 @@ export class QueueDO extends DurableObject {
       notifiedNear: false,
     };
     this.tickets.set(t.id, t);
-    if (this.aheadOf(t) <= this.meta.notifyAhead) t.notifiedNear = true; // already close: no "near" push
+    t.aheadAtJoin = this.aheadOf(t);
+    if (t.aheadAtJoin <= this.meta.notifyAhead) t.notifiedNear = true; // already close: no "near" push
     await this.changed([this.saveTicket(t)]);
     return json(this.publicTicket(t), 201);
   }
@@ -550,7 +573,7 @@ export class QueueDO extends DurableObject {
       return json({ ticket: this.publicTicket(next), pushed: await pushed });
     }
 
-    const m = path.match(/^\/tickets\/([\w-]+)\/(call|done|skip|requeue)$/);
+    const m = path.match(/^\/tickets\/([\w-]+)\/(call|done|skip|requeue|restore)$/);
     if (m) {
       const t = this.tickets.get(m[1]);
       if (!t) return err('找不到這張號碼牌', 404);
@@ -572,6 +595,17 @@ export class QueueDO extends DurableObject {
           t.status = 'waiting';
           t.notifiedNear = true; // already on site
           break;
+        case 'restore': {
+          // undo a mistaken 完成 / 過號 / 排回隊伍 (notifications already sent stay sent)
+          const prev = body.status;
+          if (!['waiting', 'called', 'skipped'].includes(prev)) return err('無法復原', 400);
+          if (t.status === 'done' && !t.cancelled) this.meta.doneCount = Math.max(0, this.meta.doneCount - 1);
+          delete t.doneAt;
+          t.status = prev;
+          if (prev === 'waiting') t.notifiedNear = true;
+          if (prev === 'called' && !t.calledAt) t.calledAt = Date.now();
+          break;
+        }
       }
       await this.changed([this.saveTicket(t)]);
       return json({ ticket: this.publicTicket(t), pushed: pushed ? await pushed : undefined });
@@ -586,7 +620,7 @@ export class QueueDO extends DurableObject {
 
     if (path === '/reset') {
       const keep = Object.fromEntries(
-        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook']
+        ['boothName', 'notifyAhead', 'avgMinutes', 'autoEta', 'noShowMinutes', 'autoSkip', 'joinMode', 'rotateMinutes', 'items', 'itemsRequired', 'joinSecret', 'slug', 'base', 'initialized', 'origin', 'discordWebhook', 'themeColor', 'logoVersion']
           .filter((k) => k in this.meta)
           .map((k) => [k, this.meta[k]])
       );
@@ -611,10 +645,21 @@ export class QueueDO extends DurableObject {
 
   async settings(b) {
     const m = this.meta;
+    if (b.themeColor !== undefined && !HEX_RE.test(String(b.themeColor))) return err('主題色格式不對', 400);
+    if (typeof b.logo === 'string' && (b.logo.length > 600_000 || !LOGO_RE.test(b.logo))) return err('Logo 圖片格式不對或太大', 400);
     if (typeof b.discordWebhook === 'string' && b.discordWebhook.trim() && !WEBHOOK_RE.test(b.discordWebhook.trim())) {
       return err('Discord Webhook 網址格式不對，請在頻道設定 → 整合 → Webhook 複製網址', 400);
     }
     if (typeof b.boothName === 'string' && b.boothName.trim()) m.boothName = b.boothName.trim().slice(0, 40);
+    if (b.themeColor !== undefined) m.themeColor = String(b.themeColor).toLowerCase();
+    if (typeof b.logo === 'string') {
+      const [, type, data] = b.logo.match(LOGO_RE);
+      await this.ctx.storage.put('logo', { type, data });
+      m.logoVersion = Date.now();
+    } else if (b.logo === null) {
+      await this.ctx.storage.delete('logo');
+      m.logoVersion = null;
+    }
     if (Number.isInteger(b.notifyAhead) && b.notifyAhead >= 0 && b.notifyAhead <= 50) m.notifyAhead = b.notifyAhead;
     if (typeof b.avgMinutes === 'number' && b.avgMinutes >= 0 && b.avgMinutes <= 120) m.avgMinutes = b.avgMinutes;
     if (typeof b.autoEta === 'boolean') m.autoEta = b.autoEta;
@@ -677,6 +722,8 @@ export class QueueDO extends DurableObject {
         nowServing: this.meta.nowServing,
         issued: this.meta.nextNumber - 1,
         pinConfigured: this.pinConfigured(),
+        themeColor: this.meta.themeColor,
+        logo: this.logoUrl,
       });
     }
     if (action === 'setpin') {

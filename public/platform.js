@@ -68,7 +68,7 @@ ${u.admin}
       $('booths').innerHTML = booths.map((b) => {
         const u = urls(b.slug);
         return `<div class="booth" data-slug="${esc(b.slug)}">
-          <div class="head"><b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)}</span></div>
+          <div class="head">${b.logo ? `<img src="${esc(b.logo)}" alt="" />` : `<span class="dot" style="background:${esc(b.themeColor || '#ee6f57')}"></span>`}<b>${esc(b.name)}</b><span class="muted">代碼 ${esc(b.slug)}</span></div>
           <div class="muted" style="font-size:0.9rem">目前叫號 <b>${b.nowServing || '—'}</b> · 等待 <b>${b.waiting || 0}</b> 組 · 今日已發 <b>${b.issued || 0}</b> 號</div>
           ${b.pinConfigured ? '' : '<p class="hint" style="margin:0;color:var(--accent-dark)">⚠️ 攤主還沒設定密碼，請盡快把叫號台網址交給攤主。</p>'}
           <div class="link-row">叫號台 <code>${esc(u.admin)}</code><button class="btn small ghost" data-copy="${esc(u.admin)}">複製</button></div>

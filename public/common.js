@@ -3,6 +3,87 @@
 window.Q = (function () {
   const BASE = (location.pathname.match(/^\/b\/[a-z0-9-]+/) || [''])[0];
 
+  // ----- rounded number font (small; Chinese text keeps the phone's own font) -----
+  if (!document.getElementById('font-num')) {
+    const f = document.createElement('link');
+    f.id = 'font-num';
+    f.rel = 'stylesheet';
+    f.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap';
+    document.head.appendChild(f);
+  }
+
+  // ----- booth theme colour -----
+  const PALETTE = [
+    ['珊瑚', '#ee6f57'], ['櫻花', '#e2557f'], ['薰衣草', '#8a63d2'], ['天空', '#2f86d6'],
+    ['薄荷', '#1f9a7e'], ['抹茶', '#5f8f2f'], ['琥珀', '#cf7d12'], ['墨黑', '#3b3a45'],
+  ];
+  const THEME_KEY = 'queue-theme:' + (BASE || '/');
+  function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function mix(hex, other, t) {
+    const a = hexToRgb(hex), b = hexToRgb(other);
+    return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  }
+  function applyTheme(hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+    const r = document.documentElement.style;
+    r.setProperty('--accent', hex);
+    r.setProperty('--accent-dark', mix(hex, '#000000', 0.2));
+    r.setProperty('--accent-soft', mix(hex, '#ffffff', 0.8));
+    r.setProperty('--accent-tint', mix(hex, '#ffffff', 0.93));
+    r.setProperty('--border', mix(hex, '#ffffff', 0.68));
+    r.setProperty('--bg', mix(hex, '#ffffff', 0.94));
+    r.setProperty('--bg2', mix(hex, '#ffffff', 0.78));
+    r.setProperty('--line', mix(hex, '#ffffff', 0.88));
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.content = hex;
+    try { localStorage.setItem(THEME_KEY, hex); } catch (e) {}
+  }
+  try { applyTheme(localStorage.getItem(THEME_KEY)); } catch (e) {} // no colour flash on reload
+
+  // ----- feedback -----
+  function haptic(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern || 15); } catch (e) {} }
+  /** Big centred confirmation, e.g. after calling a number. */
+  function flash(big, title, sub) {
+    document.querySelectorAll('.flash').forEach((x) => x.remove());
+    const el = document.createElement('div');
+    el.className = 'flash';
+    el.innerHTML = `<div class="box">${big ? `<div class="big">${esc(big)}</div>` : ''}<div class="t">${esc(title || '')}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+  /** Bottom bar with an undo button for a few seconds. */
+  let undoTimer = null;
+  function undoBar(text, onUndo) {
+    document.querySelectorAll('.undo-bar').forEach((x) => x.remove());
+    clearTimeout(undoTimer);
+    const el = document.createElement('div');
+    el.className = 'undo-bar';
+    el.innerHTML = `<span>${esc(text)}</span><button type="button">復原</button><i class="timer"></i>`;
+    el.querySelector('button').onclick = () => { el.remove(); clearTimeout(undoTimer); onUndo(); };
+    document.body.appendChild(el);
+    undoTimer = setTimeout(() => el.remove(), 6000);
+  }
+
+  /** Square-crop and shrink an image file to a data URL (for booth logos). */
+  function resizeImage(file, size) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        const s = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(img.src);
+        resolve(c.toDataURL('image/jpeg', 0.86));
+      };
+      img.onerror = () => reject(new Error('無法讀取這張圖片'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
   function toast(msg) {
     const el = document.createElement('div');
     el.className = 'toast';
@@ -90,5 +171,8 @@ window.Q = (function () {
     };
   }
 
-  return { BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, wsUrl, isStandalone, installCard };
+  return {
+    BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, wsUrl, isStandalone, installCard,
+    PALETTE, applyTheme, haptic, flash, undoBar, resizeImage,
+  };
 })();

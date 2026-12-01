@@ -25,41 +25,83 @@
     $('setup').classList.add('hidden');
     $('login').classList.remove('hidden');
     $('panel').classList.add('hidden');
+    $('action-bar').classList.add('hidden');
+    document.body.classList.remove('has-bar');
     closeSocket();
   }
 
   const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '');
   const minsSince = (ms) => Math.max(0, Math.floor((Date.now() - ms) / 60000));
+  const elapsedText = (ms) => { const m = minsSince(ms); return m >= 120 ? `已叫超過 ${Math.floor(m / 60)} 小時` : `已叫 ${m} 分`; };
 
   // ----- ticket lists -----
-  function row(t, actions) {
-    const late = t.status === 'called' && minsSince(t.calledAt) >= state.noShowMinutes;
-    const push = (t.hasPush ? '<span title="網頁通知">🔔</span>' : '') + (t.hasDiscord ? '<span title="Discord 私訊">💬</span>' : '') || '<span title="未開啟通知">🔕</span>';
-    const info = t.status === 'called'
-      ? `<span class="elapsed ${late ? 'late' : ''}">已叫 ${minsSince(t.calledAt)} 分</span>（${fmtTime(t.calledAt)}）`
-      : `取號 ${fmtTime(t.createdAt)}`;
+  const pushIcons = (t) =>
+    (t.hasPush ? '<span title="網頁通知">🔔</span>' : '') + (t.hasDiscord ? '<span title="Discord 私訊">💬</span>' : '') || '<span title="未開啟通知，請現場喊號">🔕</span>';
+
+  function button(label, cls, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn ' + cls;
+    b.textContent = label;
+    b.onclick = onClick;
+    return b;
+  }
+
+  /** A called guest: big card, purchased items in large type. */
+  function calledCard(t) {
+    const late = minsSince(t.calledAt) >= state.noShowMinutes;
     const div = document.createElement('div');
-    div.className = 'ticket-row' + (late ? ' late' : '');
-    div.innerHTML = `<span class="num">${t.number}</span>
-      <span class="info">${push} ${info}<br /><span class="code">驗證碼 ${esc(t.code || '----')}</span></span>
-      <span class="actions"></span>
-      ${t.items && t.items.length ? `<span class="items">🛍 ${esc(itemsText(t.items))}</span>` : ''}`;
-    const box = div.querySelector('.actions');
-    actions.forEach(([label, action, cls]) => {
-      const b = document.createElement('button');
-      b.className = 'btn small ' + (cls || '');
-      b.textContent = label;
-      b.onclick = () => (action === 'reissue' ? showReissue(t) : act(t, action));
-      box.appendChild(b);
-    });
+    div.className = 'now-card' + (late ? ' late' : '');
+    div.innerHTML = `<div class="top">
+        <span class="n">${t.number}</span>
+        <span class="meta">${pushIcons(t)} <span class="elapsed">${elapsedText(t.calledAt)}</span>（${fmtTime(t.calledAt)}）<br />驗證碼 ${esc(t.code || '----')}</span>
+      </div>
+      <div class="items">${t.items && t.items.length ? '🛍 ' + esc(itemsText(t.items)) : '<span class="muted">（沒有選擇項目）</span>'}</div>
+      <div class="acts"></div>`;
+    const acts = div.querySelector('.acts');
+    acts.appendChild(button('✅ 完成', 'ok wide', () => act(t, 'done')));
+    acts.appendChild(button('🔁 再叫', 'secondary small', () => act(t, 'call')));
+    acts.appendChild(button('過號', 'ghost small', () => act(t, 'skip')));
+    acts.appendChild(button('補發', 'ghost small', () => showReissue(t)));
     return div;
   }
 
-  function fill(id, tickets, actions) {
+  /** Waiting / skipped guest: one compact row. */
+  function queueRow(t, actions) {
+    const div = document.createElement('div');
+    div.className = 'q-row';
+    div.innerHTML = `<span class="n">${t.number}</span>
+      <span class="body"><span class="items">${t.items && t.items.length ? esc(itemsText(t.items)) : '<span class="muted">（沒有選擇項目）</span>'}</span>
+      <br /><span class="sub">${pushIcons(t)} 取號 ${fmtTime(t.createdAt)} · 驗證碼 ${esc(t.code || '----')}</span></span>
+      <span class="acts"></span>`;
+    const box = div.querySelector('.acts');
+    actions.forEach(([label, cls, fn]) => box.appendChild(button(label, 'small ' + cls, () => fn(t))));
+    return div;
+  }
+
+  function fill(id, list, make, emptyText) {
     const el = $(id);
     el.innerHTML = '';
-    if (!tickets.length) { el.innerHTML = '<p class="muted">無</p>'; return; }
-    tickets.forEach((t) => el.appendChild(row(t, actions)));
+    if (!list.length) { el.innerHTML = `<p class="empty">${emptyText || '無'}</p>`; return; }
+    list.forEach((t) => el.appendChild(make(t)));
+  }
+
+  function setLogo(img, url) {
+    if (url) { if (img.getAttribute('src') !== url) img.src = url; img.classList.remove('hidden'); }
+    else img.classList.add('hidden');
+  }
+
+  function renderLook(s) {
+    Q.applyTheme(s.themeColor);
+    setLogo($('a-logo'), s.logo);
+    setLogo($('logo-preview'), s.logo);
+    $('logo-ph').classList.toggle('hidden', Boolean(s.logo));
+    $('btn-logo-remove').classList.toggle('hidden', !s.logo);
+    const current = (s.themeColor || '').toLowerCase();
+    const isPreset = Q.PALETTE.some(([, hex]) => hex === current);
+    $('swatches').innerHTML = Q.PALETTE.map(([name, hex]) =>
+      `<button type="button" class="swatch ${hex === current ? 'on' : ''}" style="background:${hex}" data-color="${hex}" title="${name}" aria-label="主題色：${name}"></button>`
+    ).join('') + `<label class="swatch custom ${isPreset ? '' : 'on'}" title="自訂顏色" aria-label="自訂主題色"><input type="color" id="custom-color" value="${current || '#ee6f57'}" /></label>`;
   }
 
   function render(s) {
@@ -67,12 +109,19 @@
     $('login').classList.add('hidden');
     $('setup').classList.add('hidden');
     $('panel').classList.remove('hidden');
+    $('action-bar').classList.remove('hidden');
+    document.body.classList.add('has-bar');
+    renderLook(s);
     $('booth-name').textContent = s.boothName;
+    document.title = `${s.boothName} 叫號台`;
     $('now-serving').textContent = s.nowServing || '—';
     const current = s.tickets.find((t) => t.number === s.nowServing && t.status === 'called');
     $('now-items').innerHTML = current ? itemsChips(current.items) : '';
     const waiting = s.tickets.filter((t) => t.status === 'waiting');
+    const called = s.tickets.filter((t) => t.status === 'called').sort((a, b) => b.calledAt - a.calledAt);
+    const skipped = s.tickets.filter((t) => t.status === 'skipped');
     $('waiting-count').textContent = waiting.length;
+    $('called-count').textContent = called.length;
     $('done-count').textContent = s.doneCount;
     $('mpg').textContent = s.minutesPerGroup;
     $('btn-call-next').disabled = waiting.length === 0;
@@ -83,19 +132,14 @@
     $('poster-link').href = BASE + '/poster';
     $('btn-pin').disabled = s.pinFromEnv;
 
-    fill('list-called', s.tickets.filter((t) => t.status === 'called').sort((a, b) => b.calledAt - a.calledAt), [
-      ['✅ 完成', 'done', 'ok'],
-      ['🔁 再叫一次', 'call', 'secondary'],
-      ['過號', 'skip', 'ghost'],
-      ['補發', 'reissue', 'ghost'],
-    ]);
-    fill('list-waiting', waiting, [['叫這號', 'call', 'secondary'], ['補發', 'reissue', 'ghost']]);
-    fill('list-skipped', s.tickets.filter((t) => t.status === 'skipped'), [
-      ['排回隊伍', 'requeue', 'secondary'],
-      ['叫號', 'call', 'ghost'],
-      ['完成', 'done', 'ghost'],
-      ['補發', 'reissue', 'ghost'],
-    ]);
+    fill('list-called', called, calledCard, '目前沒有處理中的來賓。按下方「叫下一號」開始。');
+    fill('list-waiting', waiting, (t) => queueRow(t, [['叫這號', 'secondary', (x) => act(x, 'call')], ['補發', 'ghost', showReissue]]), '目前沒有人在等待');
+    fill('list-skipped', skipped, (t) => queueRow(t, [
+      ['排回隊伍', 'secondary', (x) => act(x, 'requeue')],
+      ['叫號', 'ghost', (x) => act(x, 'call')],
+      ['完成', 'ghost', (x) => act(x, 'done')],
+    ]), '無');
+    $('skipped-card').classList.toggle('hidden', !skipped.length);
 
     // don't overwrite a form the owner is editing
     if (!$('settings').contains(document.activeElement)) {
@@ -133,10 +177,29 @@
     } catch (e) { if (e.message !== '密碼錯誤') toast(e.message); }
   }
 
+  const UNDO_TEXT = { done: '已完成', skip: '已過號', requeue: '已排回隊伍' };
+
+  function calledFlash(t, pushed) {
+    Q.haptic([20, 40, 20]);
+    const items = itemsText(t.items);
+    Q.flash(`${t.number} 號`, pushed ? '已叫號，已通知來賓 🔔' : '已叫號（未開通知，請現場喊號）', items);
+  }
+
   async function act(t, action) {
+    const before = t.status;
+    Q.haptic();
     try {
       const r = await api(`/tickets/${encodeURIComponent(t.id)}/${action}`, {});
-      if (action === 'call') toast(r.pushed ? `已通知 ${t.number} 號 🔔` : `已叫 ${t.number} 號（對方未開啟通知，請現場喊號）`);
+      if (action === 'call') calledFlash(r.ticket, r.pushed);
+      if (UNDO_TEXT[action]) {
+        Q.undoBar(`${t.number} 號${UNDO_TEXT[action]}`, async () => {
+          try {
+            await api(`/tickets/${encodeURIComponent(t.id)}/restore`, { status: before });
+            toast(`已復原 ${t.number} 號`);
+            load();
+          } catch (e) { toast(e.message); }
+        });
+      }
       load();
     } catch (e) { toast(e.message); }
   }
@@ -285,10 +348,10 @@
   $('btn-call-next').onclick = async () => {
     const btn = $('btn-call-next');
     btn.disabled = true;
+    Q.haptic();
     try {
       const r = await api('/call-next', {});
-      const items = itemsText(r.ticket.items);
-      toast((r.pushed ? `已通知 ${r.ticket.number} 號 🔔` : `已叫 ${r.ticket.number} 號（未開通知，請現場喊號）`) + (items ? `｜${items}` : ''));
+      calledFlash(r.ticket, r.pushed);
     } catch (e) { toast(e.message); }
     load();
   };
@@ -312,6 +375,30 @@
       document.activeElement.blur();
       toast('已儲存');
     } catch (e) { toast(e.message); }
+  };
+
+  // ----- booth look: theme colour + logo (saved right away) -----
+  async function saveLook(body, done) {
+    try { render(await api('/settings', body)); toast(done); } catch (e) { toast(e.message); }
+  }
+  $('swatches').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-color]');
+    if (b) { Q.applyTheme(b.dataset.color); saveLook({ themeColor: b.dataset.color }, '主題色已更新'); }
+  });
+  $('swatches').addEventListener('change', (e) => {
+    if (e.target.id === 'custom-color') { Q.applyTheme(e.target.value); saveLook({ themeColor: e.target.value }, '主題色已更新'); }
+  });
+  $('logo-file').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await Q.resizeImage(file, 384);
+      await saveLook({ logo: dataUrl }, 'Logo 已更新');
+    } catch (err) { toast(err.message); }
+  };
+  $('btn-logo-remove').onclick = () => {
+    if (confirm('確定要移除 Logo 嗎？')) saveLook({ logo: null }, '已移除 Logo');
   };
 
   $('btn-webhook-test').onclick = async () => {

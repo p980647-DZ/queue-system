@@ -23,12 +23,16 @@
     })();
   </script>
   <link rel="stylesheet" href="/style.css" />
+  <script src="/common.js"></script>
   <title>電子叫號</title>
 </head>
 <body>
   <div class="wrap">
     <div class="inapp hidden" id="inapp"></div>
-    <h1 id="booth">電子叫號</h1>
+    <div class="brand" id="brand">
+      <img id="logo" class="logo hidden" alt="" />
+      <h1 id="booth">電子叫號</h1>
+    </div>
 
     <!-- 尚未取號 -->
     <section id="take" class="hidden">
@@ -76,21 +80,32 @@
 
     <!-- 已取號 -->
     <section id="ticket" class="hidden">
-      <div class="card center" id="ticket-card">
-        <div class="label">你的號碼</div>
-        <div class="big-number" id="my-number">—</div>
-        <span class="badge" id="status-badge">等待中</span>
-        <div class="items-line" id="my-items"></div>
-        <p id="status-msg" style="font-size:1.05rem;font-weight:700;margin:12px 0 0"></p>
-        <div class="code-line">驗證碼 <b id="my-code">----</b></div>
+      <div class="ticket" id="ticket-card">
+        <div class="ticket-head">
+          <img id="t-logo" class="hidden" alt="" />
+          <span class="name" id="t-booth"></span>
+          <span class="time" id="t-time"></span>
+        </div>
+        <div class="ticket-body">
+          <span class="badge" id="status-badge">等待中</span>
+          <div class="ticket-num" id="my-number">—</div>
+          <div class="items-line" id="my-items"></div>
+          <p class="status-msg" id="status-msg"></p>
+        </div>
+        <div class="ticket-tear"></div>
+        <div class="ticket-foot">
+          <div><div class="k">驗證碼</div><div class="v" id="my-code">----</div></div>
+          <div style="text-align:right"><div class="k">目前叫號</div><div class="v" id="now-serving">—</div></div>
+        </div>
       </div>
 
-      <div class="card" id="stats-card">
-        <div class="stats">
-          <div class="stat"><span class="label">目前叫號</span><b id="now-serving">—</b></div>
-          <div class="stat"><span class="label">前面還有</span><b><span id="ahead">0</span> 組</b></div>
-          <div class="stat"><span class="label">預估等待</span><b><span id="eta">0</span> 分</b></div>
+      <div class="card progress-card" id="stats-card">
+        <div class="top">
+          <div><div class="label">前面還有</div><div class="big"><span id="ahead">0</span><small>組</small></div></div>
+          <div style="text-align:right"><div class="label">預估等待</div><div class="big"><span id="eta">0</span><small>分</small></div></div>
         </div>
+        <div class="bar-track" role="progressbar" aria-label="排隊進度" aria-valuemin="0" aria-valuemax="100" id="bar-track"><div class="bar-fill" id="bar"></div></div>
+        <div class="progress-meta"><span>取號</span><span id="bar-label"></span><span>輪到你</span></div>
       </div>
 
       <div class="card" id="notify-card">
@@ -122,7 +137,6 @@
 
     <p class="muted center" id="conn"></p>
   </div>
-  <script src="/common.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

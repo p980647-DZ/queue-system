@@ -89,12 +89,29 @@
     if (!b) return;
     const name = b.dataset.item;
     picked[name] = Math.max(0, Math.min(20, (picked[name] || 0) + Number(b.dataset.d)));
+    Q.haptic(10);
     renderPicker();
   });
+
+  /** Booth colour + logo on the page header. */
+  function applyLook(themeColor, logo) {
+    Q.applyTheme(themeColor);
+    [$('logo'), $('t-logo')].forEach((img) => {
+      if (logo) { if (img.getAttribute('src') !== logo) img.src = logo; img.classList.remove('hidden'); }
+      else img.classList.add('hidden');
+    });
+    if (logo) {
+      // iPhone uses this as the home-screen icon
+      const touch = document.querySelector('link[rel=apple-touch-icon]');
+      if (touch) touch.href = logo;
+    }
+  }
 
   function renderTake() {
     $('take').classList.remove('hidden');
     $('ticket').classList.add('hidden');
+    $('brand').classList.remove('hidden');
+    applyLook(config.themeColor, config.logo);
     $('booth').textContent = config.boothName;
     document.title = config.boothName;
     document.querySelectorAll('.n-ahead').forEach((el) => (el.textContent = config.notifyAhead));
@@ -121,7 +138,10 @@
   function renderTicket(t) {
     $('take').classList.add('hidden');
     $('ticket').classList.remove('hidden');
-    $('booth').textContent = t.boothName;
+    $('brand').classList.add('hidden'); // the ticket carries the booth name + logo
+    applyLook(t.themeColor, t.logo);
+    $('t-booth').textContent = t.boothName;
+    $('t-time').textContent = new Date(t.createdAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' 取號';
     document.title = `${t.number} 號 - ${t.boothName}`;
     $('my-number').textContent = t.number;
     $('my-code').textContent = t.code || '----';
@@ -130,10 +150,18 @@
     $('ahead').textContent = t.ahead;
     $('eta').textContent = t.estimatedMinutes;
 
+    // progress: how far along since taking the number
+    const total = Math.max(t.aheadAtJoin ?? t.ahead, t.ahead);
+    const pct = total ? Math.max(4, Math.round(((total - t.ahead) / total) * 100)) : 100;
+    $('bar').style.width = pct + '%';
+    $('bar').classList.toggle('near', t.ahead <= t.notifyAhead);
+    $('bar-track').setAttribute('aria-valuenow', String(pct));
+    $('bar-label').textContent = t.ahead === 0 ? '下一位就是你' : t.ahead <= t.notifyAhead ? '快輪到你了，請返回現場' : total > t.ahead ? `已前進 ${total - t.ahead} 組` : '';
+
     const badge = $('status-badge');
     badge.textContent = STATUS_TEXT[t.status] || t.status;
     badge.className = 'badge ' + t.status;
-    $('ticket-card').classList.toggle('called-banner', t.status === 'called');
+    $('ticket-card').classList.toggle('called', t.status === 'called');
     $('stats-card').classList.toggle('hidden', t.status !== 'waiting');
 
     let msg = '';
@@ -155,7 +183,8 @@
         const b = document.createElement('button');
         b.id = 'btn-new';
         b.className = 'btn secondary';
-        b.style.marginTop = '12px';
+        b.style.margin = '0 18px 16px';
+        b.style.width = 'calc(100% - 36px)';
         b.textContent = '重新取號';
         b.onclick = () => {
           history.replaceState(null, '', BASE + '/');

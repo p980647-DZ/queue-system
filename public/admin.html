@@ -19,17 +19,8 @@
     })();
   </script>
   <link rel="stylesheet" href="/style.css" />
+  <script src="/common.js"></script>
   <title>攤主叫號台</title>
-  <style>
-    .ticket-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #f3e3dc; flex-wrap: wrap; }
-    .ticket-row:last-child { border-bottom: 0; }
-    .ticket-row .num { font-size: 1.5rem; font-weight: 800; min-width: 2.4em; font-variant-numeric: tabular-nums; }
-    .ticket-row .info { flex: 1; min-width: 7em; font-size: 0.85rem; color: var(--muted); }
-    .ticket-row .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .call-btn { font-size: 1.5rem; padding: 22px; }
-    details summary { cursor: pointer; font-weight: 700; }
-    .now-items { margin: 4px 0 10px; }
-  </style>
 </head>
 <body>
   <div class="wrap">
@@ -54,30 +45,37 @@
     </section>
 
     <section id="panel" class="hidden">
-      <div class="card center">
-        <div class="label" id="booth-name"></div>
-        <div class="label">目前叫號</div>
-        <div class="big-number" id="now-serving">—</div>
-        <div class="items-line now-items" id="now-items"></div>
-        <p class="muted" style="margin-top:0">等待中 <b id="waiting-count">0</b> 組 · 已完成 <b id="done-count">0</b> 組 · 每組約 <b id="mpg">3</b> 分</p>
-        <button class="btn call-btn" id="btn-call-next">📣 叫下一號</button>
-        <button class="btn secondary" id="btn-show-qr" style="margin-top:10px">📱 顯示取號 QR code</button>
-        <p class="muted hidden" id="paused-msg" style="color:var(--accent-dark)">⏸ 目前暫停取號中</p>
+      <div class="card">
+        <div class="now-head">
+          <img id="a-logo" class="logo hidden" alt="" />
+          <div class="info">
+            <div class="booth-name" id="booth-name"></div>
+            <div class="muted">每組約 <b id="mpg">3</b> 分鐘</div>
+          </div>
+          <div class="nowserving"><div class="label">目前叫號</div><div class="n" id="now-serving">—</div></div>
+        </div>
+        <div class="items-line" id="now-items" style="justify-content:flex-end"></div>
+        <div class="counts">
+          <div><b id="waiting-count">0</b><span>等待中</span></div>
+          <div><b id="called-count">0</b><span>處理中</span></div>
+          <div><b id="done-count">0</b><span>已完成</span></div>
+        </div>
+        <p class="muted hidden" id="paused-msg" style="color:var(--danger);margin:12px 0 0;font-weight:700">⏸ 目前暫停取號中，來賓無法取號</p>
       </div>
 
       <div class="card">
-        <h2>已叫號 / 現場處理中</h2>
-        <div id="list-called"><p class="muted">無</p></div>
+        <h2>處理中</h2>
+        <div id="list-called"></div>
       </div>
 
       <div class="card">
         <h2>等待中</h2>
-        <div id="list-waiting"><p class="muted">無</p></div>
+        <div id="list-waiting"></div>
       </div>
 
-      <div class="card">
+      <div class="card hidden" id="skipped-card">
         <h2>過號</h2>
-        <div id="list-skipped"><p class="muted">無</p></div>
+        <div id="list-skipped"></div>
       </div>
 
       <div class="card hidden" id="install-card"></div>
@@ -97,6 +95,20 @@
         <details id="settings">
           <summary>⚙️ 設定</summary>
           <div style="margin-top:12px">
+            <h3>攤位外觀</h3>
+            <div class="logo-edit">
+              <img id="logo-preview" class="logo hidden" alt="攤位 Logo" />
+              <div class="ph" id="logo-ph">無 Logo</div>
+              <div class="row" style="flex:1">
+                <label class="btn small secondary" for="logo-file">上傳 Logo</label>
+                <button type="button" class="btn small danger hidden" id="btn-logo-remove">移除</button>
+              </div>
+              <input type="file" id="logo-file" accept="image/*" class="hidden" />
+            </div>
+            <p class="hint">建議用正方形圖片，會自動裁成圓形，顯示在來賓頁、號碼牌、海報和 App 圖示。</p>
+            <div class="label">主題色（立即套用到你的所有頁面）</div>
+            <div class="swatches" id="swatches"></div>
+            <hr class="sep" />
             <label class="field">攤位名稱<input id="set-name" maxlength="40" /></label>
 
             <label class="field">服務項目（一行一個）<textarea id="set-items" rows="4"></textarea></label>
@@ -154,6 +166,15 @@
     </section>
   </div>
 
+  <div class="action-bar hidden" id="action-bar">
+    <div class="inner">
+      <button type="button" class="btn call" id="btn-call-next">📣 叫下一號</button>
+      <button type="button" class="btn secondary qr" id="btn-show-qr" aria-label="顯示取號 QR code" title="顯示取號 QR code">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h3v2h-3v-2zm-4 4h2v3h-2v-3zm4 0h3v3h-3v-3zm-2 2h2v1h-2v-1z"/></svg>
+      </button>
+    </div>
+  </div>
+
   <div class="overlay hidden" id="overlay" role="dialog" aria-modal="true">
     <h2 id="ov-title"></h2>
     <p class="muted" id="ov-sub" style="margin:0"></p>
@@ -163,7 +184,6 @@
   </div>
 
   <script src="/vendor/qrcode.js"></script>
-  <script src="/common.js"></script>
   <script src="/admin.js"></script>
 </body>
 </html>
