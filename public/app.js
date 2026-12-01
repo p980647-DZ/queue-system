@@ -418,6 +418,8 @@
     if (document.visibilityState === 'visible') { refresh(); connectLive(); }
   });
 
+  Q.springPress();
+
   // ----- boot -----
   (async function init() {
     if (pushSupported && !inApp) {

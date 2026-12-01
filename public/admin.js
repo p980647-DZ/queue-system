@@ -438,6 +438,8 @@
     showLogin();
   };
 
+  Q.springPress();
+
   // ----- 🔔 update notes -----
   const NEWS_KEY = 'queue-news-seen:' + (BASE || '/');
   const news = window.CHANGELOG || [];

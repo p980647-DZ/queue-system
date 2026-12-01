@@ -181,7 +181,7 @@ window.Q = (function () {
   function springPress(root) {
     root = root || document;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const SKIP = 'input, select, textarea, label, summary, table, .link-row, [data-no-bounce]';
+    const SKIP = 'input, select, textarea, label, summary, table, .link-row, .q-row, .stepper, .swatches, .seg, [data-no-bounce]';
     const PRESSED = 0.8;
     const OVERSHOOT = 0.1; // share of the shrink amount
     let active = null;

@@ -107,6 +107,7 @@
         render();
       });
 
+      Q.springPress();
       render();
       fetch(Q.BASE + '/api/config').then((r) => r.json()).then((c) => {
         if (c.error) return;
