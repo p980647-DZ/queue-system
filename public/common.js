@@ -171,7 +171,68 @@ window.Q = (function () {
     };
   }
 
+  /**
+   * Spring press feedback for buttons (opt-in per page).
+   * Press: shrink to 0.8. Release: spring back with a single overshoot of at
+   * most 10% of the shrink (0.8 -> 1.02), settled within 0.45 s.
+   * Skipped for form fields, toggles, everyday row controls (copy buttons),
+   * anything marked data-no-bounce, and when the OS asks for reduced motion.
+   */
+  function springPress(root) {
+    root = root || document;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const SKIP = 'input, select, textarea, label, summary, table, .link-row, [data-no-bounce]';
+    const PRESSED = 0.8;
+    const OVERSHOOT = 0.1; // share of the shrink amount
+    let active = null;
+
+    const pick = (el) => {
+      const b = el && el.closest && el.closest('button, .btn');
+      return b && !b.disabled && !b.closest(SKIP) && b.animate ? b : null;
+    };
+    const currentScale = (el) => {
+      const m = getComputedStyle(el).transform.match(/^matrix\(([^,]+)/);
+      return m ? parseFloat(m[1]) : 1;
+    };
+    function press(el) {
+      if (reduce.matches) return;
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate([{ transform: 'scale(1)' }, { transform: `scale(${PRESSED})` }], { duration: 120, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+      active = el;
+    }
+    function release() {
+      const el = active;
+      active = null;
+      if (!el) return;
+      const from = currentScale(el);
+      el.getAnimations().forEach((a) => a.cancel());
+      if (reduce.matches || from >= 1) return;
+      const peak = 1 + (1 - from) * OVERSHOOT;
+      const anim = el.animate([
+        { transform: `scale(${from})`, easing: 'cubic-bezier(.25,.9,.35,1)' },
+        { transform: `scale(${peak})`, offset: 0.6, easing: 'cubic-bezier(.45,0,.55,1)' },
+        { transform: 'scale(1)' },
+      ], { duration: 450 });
+      anim.onfinish = () => anim.cancel();
+    }
+
+    root.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      const el = pick(e.target);
+      if (el) press(el);
+    });
+    ['pointerup', 'pointercancel'].forEach((t) => window.addEventListener(t, release));
+    root.addEventListener('pointerout', (e) => {
+      if (active && e.target === active && !active.contains(e.relatedTarget)) release();
+    });
+    root.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { const el = pick(e.target); if (el) press(el); }
+    });
+    root.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') release(); });
+  }
+
   return {
+    springPress,
     BASE, toast, esc, itemsText, itemsChips, guestUrl, qrSvg, inAppBrowser, isIOS, wsUrl, isStandalone, installCard,
     PALETTE, applyTheme, haptic, flash, undoBar, resizeImage,
   };

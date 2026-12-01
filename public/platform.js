@@ -180,6 +180,8 @@ npx wrangler secret put DISCORD_INVITE_URL --name booth-amy</pre>`}`;
     try { await api('/password', { newPin: np }); pin = np; savePin(pin); $('set-pin').value = ''; toast('平台密碼已更新'); } catch (e) { toast(e.message); }
   };
 
+  Q.springPress();
+
   (async function init() {
     if (pin) return loadBooths();
     const st = await fetch('/api/platform/status').then((r) => r.json()).catch(() => ({ pinConfigured: true }));
