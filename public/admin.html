@@ -111,6 +111,26 @@
       <div class="card hidden" id="install-card"></div>
 
       <div class="card">
+        <details id="lottery">
+          <summary>🎁 抽獎</summary>
+          <div style="margin-top:12px">
+            <label class="field">獎品<input id="lot-prize" maxlength="40" placeholder="例如：簽名拍立得" /></label>
+            <label class="field">抽誰
+              <select id="lot-scope">
+                <option value="all">今天所有來賓</option>
+                <option value="done">只抽已完成服務的</option>
+              </select>
+            </label>
+            <label class="field">幾分鐘內沒來領，就可以重抽<input id="lot-minutes" type="number" min="1" max="240" value="10" /></label>
+            <p class="hint" id="lot-count" style="margin-top:0"></p>
+            <button type="button" class="btn" id="btn-draw">🎁 開始抽獎</button>
+            <p class="hint">每人機會一樣；同一個人不會重複中獎，取消排隊的不算。中獎的來賓會收到通知（有連結 Discord 的會被 @），號碼牌會變成中獎樣式，到攤位出示驗證碼領獎。</p>
+            <div id="lot-list"></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
         <details id="check">
           <summary>🩺 開攤前檢查</summary>
           <div style="margin-top:12px">
@@ -244,6 +264,15 @@
       <button type="button" class="btn secondary qr" id="btn-show-qr" aria-label="顯示取號 QR code" title="顯示取號 QR code">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h3v2h-3v-2zm-4 4h2v3h-2v-3zm4 0h3v3h-3v-3zm-2 2h2v1h-2v-1z"/></svg>
       </button>
+    </div>
+  </div>
+
+  <div class="draw-ov hidden" id="draw-ov" role="dialog" aria-modal="true" aria-labelledby="draw-title">
+    <div class="draw-box">
+      <div class="draw-prize" id="draw-title"></div>
+      <div class="draw-num" id="draw-num">?</div>
+      <div class="draw-sub" id="draw-sub">抽獎中…</div>
+      <button type="button" class="btn hidden" id="draw-close">關閉</button>
     </div>
   </div>
 

@@ -46,6 +46,8 @@ const PUSH_TEXT = {
     skippedBody: () => '請直接回到現場，找小幫手安排。',
     near: (n) => `快輪到你了（${n} 號）`,
     nearBody: (idx) => (idx === 0 ? '下一位就是你，請立即返回現場排隊！' : `前面還有 ${idx} 組，請返回現場排隊。`),
+    won: (n) => `🎉 恭喜 ${n} 號中獎！`,
+    wonBody: (prize, booth) => `請到「${booth}」出示驗證碼，領取：${prize}`,
     test: () => '通知測試成功 ✅',
     testBody: (n) => `叫到 ${n} 號時會像這樣通知你`,
   },
@@ -56,6 +58,8 @@ const PUSH_TEXT = {
     skippedBody: () => 'Please come back and ask our staff for help.',
     near: (n) => `Almost your turn (No. ${n})`,
     nearBody: (idx) => (idx === 0 ? "You're next! Please come back now." : `${idx} group(s) ahead of you. Please head back to the booth.`),
+    won: (n) => `🎉 No. ${n}, you won!`,
+    wonBody: (prize, booth) => `Show your code at "${booth}" to collect: ${prize}`,
     test: () => 'Test notification ✅',
     testBody: (n) => `You'll be notified like this when No. ${n} is called.`,
   },
@@ -66,6 +70,8 @@ const PUSH_TEXT = {
     skippedBody: () => 'ブースに戻ってスタッフにお声がけください。',
     near: (n) => `まもなく順番です（${n} 番）`,
     nearBody: (idx) => (idx === 0 ? '次があなたの番です。すぐにお戻りください！' : `あと ${idx} 組です。ブースにお戻りください。`),
+    won: (n) => `🎉 ${n} 番の方、当選しました！`,
+    wonBody: (prize, booth) => `「${booth}」で確認コードを見せて、${prize}をお受け取りください。`,
     test: () => '通知テスト成功 ✅',
     testBody: (n) => `${n} 番が呼ばれると、このように通知されます。`,
   },
@@ -73,6 +79,14 @@ const PUSH_TEXT = {
 const LANGS = new Set(Object.keys(PUSH_TEXT));
 const textFor = (t) => PUSH_TEXT[t.lang] || PUSH_TEXT.zh;
 const HISTORY_KEEP = 30;
+const DRAWS_KEEP = 100;
+/** Unbiased random integer in [0, n). */
+function randomIndex(n) {
+  const limit = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf); while (buf[0] >= limit);
+  return buf[0] % n;
+}
 const utcDay = () => new Date().toISOString().slice(0, 10); // Cloudflare's free quota resets at 00:00 UTC
 
 export class QueueDO extends DurableObject {
@@ -188,6 +202,7 @@ export class QueueDO extends DurableObject {
       discordChannelUrl: this.discordChannelUrl,
       discordDmOk: t.discordDmOk !== false,
       lang: t.lang || 'zh',
+      win: this.winOf(t),
       nowServing: this.meta.nowServing,
       notifyAhead: this.meta.notifyAhead,
       boothName: this.meta.boothName,
@@ -247,6 +262,7 @@ export class QueueDO extends DurableObject {
       discordGuildConnected: Boolean(m.discordSource === 'owner' && m.discordGuildId),
       themeColor: m.themeColor,
       logo: this.logoUrl,
+      draws: this.draws.slice(-20).reverse(),
       tickets: [...this.tickets.values()]
         .filter((t) => t.status !== 'done')
         .sort((a, b) => a.number - b.number)
@@ -645,6 +661,7 @@ export class QueueDO extends DurableObject {
 
   async admin(path, method, body, url) {
     if (path.startsWith('/discord/')) return this.ownerDiscord(path.slice(9), method, body, url);
+    if (path.startsWith('/lottery/')) return this.lottery(path, method, body);
     if (path === '/state') return json(this.adminState());
     if (path === '/join') {
       const { token, expiresAt } = await this.joinToken(0);
@@ -756,11 +773,93 @@ export class QueueDO extends DurableObject {
     return err('Not found', 404);
   }
 
+  // ---------- 🎁 lottery: the owner draws a winner from today's tickets ----------
+  get draws() {
+    return this.meta.draws || [];
+  }
+  /** The current prize of a ticket (a forfeited win no longer counts as a win for display). */
+  winOf(t) {
+    const d = [...this.draws].reverse().find((x) => x.ticketId === t.id);
+    if (!d) return null;
+    return { id: d.id, prize: d.prize, status: d.status, deadline: d.deadline, at: d.at };
+  }
+  lotteryPool(f) {
+    const won = new Set(this.draws.map((d) => d.ticketId)); // nobody wins twice, forfeited winners included
+    return [...this.tickets.values()].filter((t) => {
+      if (t.cancelled || won.has(t.id)) return false;
+      if (f.scope === 'done') return t.status === 'done';
+      if (f.scope === 'item') return (t.items || []).some((i) => i.name === f.item);
+      return true;
+    });
+  }
+  lotteryFilter(b) {
+    const scope = ['all', 'done', 'item'].includes(b.scope) ? b.scope : 'all';
+    const item = scope === 'item' ? String(b.item || '') : '';
+    if (scope === 'item' && !this.meta.items.includes(item)) return { error: '請選擇要抽的服務項目' };
+    return { scope, item };
+  }
+  async drawOnce(prize, f, claimMinutes) {
+    const pool = this.lotteryPool(f);
+    if (!pool.length) return { error: '沒有符合資格的來賓（已中獎的不會再抽到）' };
+    const t = pool[randomIndex(pool.length)];
+    const now = Date.now();
+    const d = {
+      id: randomId(6), at: now, prize, scope: f.scope, item: f.item, claimMinutes,
+      deadline: now + claimMinutes * MIN, ticketId: t.id, number: t.number, code: t.code, items: t.items || [], status: 'pending', poolSize: pool.length,
+    };
+    this.meta.draws = [...this.draws, d].slice(-DRAWS_KEEP);
+    await this.changed();
+    // tell the winner (web push + Discord @ if linked); announce in the booth channel otherwise
+    const L = textFor(t);
+    const pushed = this.push(t, { title: L.won(t.number), body: L.wonBody(prize, this.meta.boothName), tag: `win-${d.id}`, url: this.ticketUrl(t), requireInteraction: true });
+    if (!t.discordUserId) this.ctx.waitUntil(this.channelPost(`🎁 ${this.meta.boothName} 抽獎：**${t.number} 號**中獎（${prize}）`));
+    // a few eligible numbers for the rolling animation on the owner screen
+    const sample = pool.map((x) => x.number).sort(() => Math.random() - 0.5).slice(0, 30);
+    return { draw: d, ticket: this.publicTicket(t), sample, pushed: await pushed };
+  }
+  async lottery(path, method, body) {
+    if (path === '/lottery/preview' && method === 'POST') {
+      const f = this.lotteryFilter(body);
+      if (f.error) return json({ count: 0 });
+      return json({ count: this.lotteryPool(f).length });
+    }
+    if (method !== 'POST') return err('Method not allowed', 405);
+    if (path === '/lottery/draw') {
+      const prize = String(body.prize || '').trim().slice(0, 40);
+      if (!prize) return err('請輸入獎品名稱', 400);
+      const f = this.lotteryFilter(body);
+      if (f.error) return err(f.error, 400);
+      const claimMinutes = Math.min(240, Math.max(1, Math.round(Number(body.claimMinutes) || 10)));
+      const r = await this.drawOnce(prize, f, claimMinutes);
+      return r.error ? err(r.error, 409) : json(r);
+    }
+    const m = path.match(/^\/lottery\/([\w-]+)\/(claim|unclaim|redraw)$/);
+    if (!m) return err('Not found', 404);
+    const d = this.draws.find((x) => x.id === m[1]);
+    if (!d) return err('找不到這次抽獎', 404);
+    if (m[2] === 'claim' || m[2] === 'unclaim') {
+      if (d.status === 'forfeited') return err('這次中獎已經重抽，不能再領取', 409);
+      d.status = m[2] === 'claim' ? 'claimed' : 'pending';
+      d.claimedAt = m[2] === 'claim' ? Date.now() : null;
+      this.meta.draws = [...this.draws];
+      await this.changed();
+      return json({ draw: d });
+    }
+    // redraw: the winner didn't come in time
+    if (d.status !== 'pending') return err(d.status === 'claimed' ? '已經領獎，不能重抽' : '這次已經重抽過了', 409);
+    if (Date.now() < d.deadline) return err('還沒到領獎期限，期限過了才能重抽', 409);
+    d.status = 'forfeited';
+    this.meta.draws = [...this.draws];
+    const r = await this.drawOnce(d.prize, { scope: d.scope, item: d.item }, d.claimMinutes);
+    if (r.error) { await this.changed(); return err(r.error, 409); }
+    return json(r);
+  }
+
   exportData() {
     const tickets = [...this.tickets.values()]
       .sort((a, b) => a.number - b.number)
       .map(({ pushSub, discordUserId, discordName, ...t }) => ({ ...t, hasPush: Boolean(pushSub), hasDiscord: Boolean(discordUserId) }));
-    return { boothName: this.meta.boothName, exportedAt: Date.now(), tickets };
+    return { boothName: this.meta.boothName, exportedAt: Date.now(), tickets, draws: this.draws };
   }
 
   // ---------- the stall owner's own Discord server ----------

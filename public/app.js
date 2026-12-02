@@ -23,6 +23,7 @@
   let config = null;
   let ticketId = null;
   let lastStatus = null;
+  let lastWin = null;
   let swReg = null;
   let audioCtx = null;
   const joinKey = params.get('k'); // rotating QR token
@@ -179,11 +180,26 @@
     else if (t.status === 'done') msg = tr('感謝你的光臨！');
     $('status-msg').textContent = msg;
 
+    // 🎁 lottery win
+    const win = t.win;
+    const wb = $('win-banner');
+    wb.classList.toggle('hidden', !win);
+    $('ticket-card').classList.toggle('won', Boolean(win && win.status !== 'forfeited'));
+    if (win) {
+      wb.className = 'win-banner ' + (win.status === 'pending' ? '' : win.status);
+      wb.innerHTML = win.status === 'claimed'
+        ? `<b>${tr('✅ 已領取獎品')}</b>${esc(win.prize)}`
+        : win.status === 'forfeited'
+          ? `<b>${tr('⌛ 領獎時間已過')}</b>${tr('這次獎品已重新抽出，下次再試試手氣！')}`
+          : `<b>${tr('🎉 恭喜中獎！')}</b>${tr('獎品：{prize}', { prize: esc(win.prize) })}<br />${tr('請在 {time} 前到攤位，出示下方的驗證碼領取', { time: Q.clock(win.deadline) })}`;
+      if (win.status === 'pending' && lastWin !== win.id) { lastWin = win.id; if (lastStatus) alertBeep(); Q.haptic && Q.haptic([30, 60, 30, 60, 120]); }
+    }
+
     const finished = t.status === 'done';
     $('notify-card').classList.toggle('hidden', finished);
     $('btn-cancel').classList.toggle('hidden', finished);
     if (finished) {
-      store.set(null);
+      if (!(win && win.status === 'pending')) store.set(null); // keep a winner's ticket until they collect
       if (!$('btn-new')) {
         const b = document.createElement('button');
         b.id = 'btn-new';

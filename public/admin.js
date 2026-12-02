@@ -168,6 +168,7 @@
     $('action-bar').classList.remove('hidden');
     document.body.classList.add('has-bar');
     renderLook(s);
+    renderLottery(s);
     $('booth-name').textContent = s.boothName;
     document.title = `${s.boothName} 叫號台`;
     $('now-serving').textContent = s.nowServing || '—';
@@ -579,6 +580,114 @@
   };
 
   Q.springPress();
+
+  // ----- 🎁 抽獎 -----
+  const LOT_KEY = 'queue-lottery:' + (BASE || '/');
+  function lotForm() {
+    return { prize: $('lot-prize').value.trim(), scope: $('lot-scope').value.startsWith('item:') ? 'item' : $('lot-scope').value, item: $('lot-scope').value.startsWith('item:') ? $('lot-scope').value.slice(5) : '', claimMinutes: Number($('lot-minutes').value) || 10 };
+  }
+  let lotItemsKey = '';
+  function renderLottery(s) {
+    // "只抽有買…" options follow the booth's service items
+    const key = (s.items || []).join('\n');
+    if (key !== lotItemsKey) {
+      lotItemsKey = key;
+      const cur = $('lot-scope').value;
+      $('lot-scope').innerHTML = '<option value="all">今天所有來賓</option><option value="done">只抽已完成服務的</option>'
+        + (s.items || []).map((i) => `<option value="item:${esc(i)}">只抽有買「${esc(i)}」的</option>`).join('');
+      if ([...$('lot-scope').options].some((o) => o.value === cur)) $('lot-scope').value = cur;
+    }
+    const draws = s.draws || [];
+    const now = Date.now();
+    $('lot-list').innerHTML = draws.length ? '<h3 style="margin:14px 0 4px">中獎紀錄</h3>' + draws.map((d) => {
+      const left = d.deadline - now;
+      let status, acts = '';
+      if (d.status === 'claimed') { status = `✅ 已領取（${fmtTime(d.claimedAt)}）`; acts = `<button type="button" class="btn small ghost" data-lot="unclaim" data-id="${esc(d.id)}">取消領取</button>`; }
+      else if (d.status === 'forfeited') status = '⌛ 沒來領，已重抽';
+      else {
+        status = left > 0 ? `等待領獎，還有 ${Math.ceil(left / 60000)} 分鐘` : '<b style="color:var(--danger)">已超過領獎時間</b>';
+        acts = `<button type="button" class="btn small" data-lot="claim" data-id="${esc(d.id)}">已領獎</button>`
+          + `<button type="button" class="btn small secondary" data-lot="redraw" data-id="${esc(d.id)}" ${left > 0 ? 'disabled' : ''}>重抽</button>`;
+      }
+      return `<div class="lot-row ${d.status}"><span class="n">${d.number}</span><div class="tx"><b>${esc(d.prize)}</b>
+        <div class="muted">${fmtTime(d.at)} 抽出 · 驗證碼 <b>${esc(d.code || '')}</b>${d.items && d.items.length ? ' · ' + esc(itemsText(d.items)) : ''}</div>
+        <div class="muted">${status}</div></div><div class="acts">${acts}</div></div>`;
+    }).join('') : '';
+  }
+  async function lotPreview() {
+    try {
+      const { count } = await api('/lottery/preview', lotForm());
+      $('lot-count').textContent = count ? `目前符合資格：${count} 人` : '目前沒有符合資格的來賓';
+    } catch (e) { $('lot-count').textContent = ''; }
+  }
+  ['lot-scope'].forEach((id) => $(id).addEventListener('change', lotPreview));
+  $('lottery').addEventListener('toggle', () => { if ($('lottery').open) lotPreview(); });
+  try { const saved = JSON.parse(localStorage.getItem(LOT_KEY) || 'null'); if (saved) { $('lot-prize').value = saved.prize || ''; $('lot-minutes').value = saved.claimMinutes || 10; } } catch (e) {}
+
+  /** Rolling numbers that slow down and land on the winner. */
+  function rollTo(result) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = $('draw-num');
+    const nums = result.sample && result.sample.length ? result.sample : [result.draw.number];
+    $('draw-title').textContent = '🎁 ' + result.draw.prize;
+    $('draw-sub').textContent = `從 ${result.draw.poolSize} 位來賓中抽出…`;
+    $('draw-close').classList.add('hidden');
+    el.classList.remove('win');
+    $('draw-ov').classList.remove('hidden');
+    return new Promise((resolve) => {
+      if (reduce) return resolve();
+      let i = 0;
+      let delay = 50;
+      const tick = () => {
+        el.textContent = nums[i++ % nums.length];
+        delay *= 1.09;
+        if (delay > 420) return resolve();
+        setTimeout(tick, delay);
+      };
+      tick();
+    }).then(() => {
+      const d = result.draw;
+      el.textContent = d.number;
+      el.classList.add('win');
+      Q.haptic([30, 60, 30, 60, 120]);
+      $('draw-sub').innerHTML = `🎉 恭喜 <b>${d.number} 號</b>！<br />驗證碼 <b>${esc(d.code || '')}</b>${d.items && d.items.length ? '｜' + esc(itemsText(d.items)) : ''}<br />`
+        + (result.pushed ? '已通知中獎來賓 🔔' : '這位來賓沒有開通知，請現場喊號')
+        + `<br /><span style="font-size:0.85rem">${d.claimMinutes} 分鐘內沒來領，可以在中獎紀錄按「重抽」</span>`;
+      $('draw-close').classList.remove('hidden');
+      $('draw-close').focus();
+    });
+  }
+  $('draw-close').onclick = () => $('draw-ov').classList.add('hidden');
+
+  $('btn-draw').onclick = async () => {
+    const f = lotForm();
+    if (!f.prize) { toast('請先輸入獎品'); $('lot-prize').focus(); return; }
+    try { localStorage.setItem(LOT_KEY, JSON.stringify({ prize: f.prize, claimMinutes: f.claimMinutes })); } catch (e) {}
+    const btn = $('btn-draw');
+    btn.disabled = true;
+    try {
+      const r = await api('/lottery/draw', f);
+      await rollTo(r);
+      lotPreview();
+    } catch (e) { toast(e.message); }
+    btn.disabled = false;
+  };
+  $('lot-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-lot]');
+    if (!b || b.disabled) return;
+    const act = b.dataset.lot;
+    try {
+      if (act === 'redraw') {
+        const r = await api(`/lottery/${b.dataset.id}/redraw`, {});
+        await rollTo(r);
+        lotPreview();
+        return;
+      }
+      render((await api(`/lottery/${b.dataset.id}/${act}`, {}), await api('/state')));
+      toast(act === 'claim' ? '已標記領獎 ✅' : '已取消領取');
+    } catch (err) { toast(err.message); }
+  });
+  setInterval(() => { if (state && $('lottery').open) renderLottery(state); }, 30000); // keep the countdown fresh
 
   // ----- 🩺 開攤前檢查 -----
   const CHECK_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️', run: '⏳' };

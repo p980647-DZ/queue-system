@@ -406,3 +406,28 @@ ol.rules em { color: var(--accent-dark); font-style: normal; font-weight: 800; }
 @keyframes hg-down { 50% { transform: translateY(12px); } }
 @keyframes hg-up { 0%, 100% { transform: rotate(180deg); } 50% { transform: translateY(-12px) rotate(180deg); } }
 @media (prefers-reduced-motion: reduce) { .hg-arrow { animation: none !important; } .hg.ipad .hg-arrow, .hg.android .hg-arrow { transform: rotate(180deg); } }
+
+/* 🎁 lottery */
+.draw-ov { position: fixed; inset: 0; z-index: 70; background: rgba(20, 10, 5, 0.72); display: flex; align-items: center; justify-content: center; padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); }
+.draw-box { background: var(--card); border-radius: 26px; padding: 26px 20px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
+.draw-prize { font-weight: 800; color: var(--accent-dark); font-size: 1.1rem; }
+.draw-num { font-family: var(--font-num); font-weight: 900; font-size: 6rem; line-height: 1.1; color: var(--accent); margin: 8px 0; font-variant-numeric: tabular-nums; }
+.draw-num.win { animation: win-pop 0.6s ease; }
+@keyframes win-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.draw-sub { color: var(--muted); margin-bottom: 16px; line-height: 1.6; }
+.draw-sub b { color: var(--text); }
+.lot-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lot-row:last-child { border-bottom: 0; }
+.lot-row .n { font-family: var(--font-num); font-weight: 900; font-size: 1.6rem; color: var(--accent); min-width: 2.2em; text-align: center; }
+.lot-row .tx { flex: 1; min-width: 0; font-size: 0.9rem; }
+.lot-row .tx .muted { font-size: 0.82rem; }
+.lot-row .acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.lot-row.forfeited { opacity: 0.55; }
+.lot-row.forfeited .n { text-decoration: line-through; }
+/* guest ticket after winning */
+.win-banner { margin: 12px 14px 0; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, #ffe9a8, #ffd1c2); color: #4a2a10; text-align: center; }
+.win-banner b { display: block; font-size: 1.15rem; }
+.win-banner.claimed { background: var(--ok-soft); color: var(--ok); }
+.win-banner.forfeited { background: var(--line); color: var(--muted); }
+.ticket.won { box-shadow: 0 0 0 3px #f3b63f, 0 10px 30px rgba(243, 182, 63, 0.35); }
+@media (prefers-reduced-motion: reduce) { .draw-num.win { animation: none; } }
