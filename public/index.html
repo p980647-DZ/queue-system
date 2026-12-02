@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ee6f57" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="叫號" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <script>
+    /* Write the manifest link with the ticket in it before Safari reads it, so
+       "加入主畫面" opens straight to this guest's ticket (the home-screen app
+       does not share Safari's storage on iPhone). */
+    (function () {
+      var b = (location.pathname.match(/^\/b\/[a-z0-9-]+/) || [''])[0];
+      var t = new URLSearchParams(location.search).get('t');
+      if (!t) { try { t = localStorage.getItem('queue-ticket:' + (b || '/')) || (b ? null : localStorage.getItem('queue-ticket-id')); } catch (e) {} }
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.id = 'manifest';
+      l.href = b + '/manifest.webmanifest' + (t ? '?t=' + encodeURIComponent(t) : '');
+      document.head.appendChild(l);
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/common.js"></script>
+  <title>電子叫號</title>
+</head>
+<body>
+  <div class="wrap">
+    <div class="lang-switch" id="lang-switch" data-no-bounce><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="ja">日本語</button></div>
+    <div class="inapp hidden" id="inapp"></div>
+    <div class="brand" id="brand">
+      <img id="logo" class="logo hidden" alt="" />
+      <h1 id="booth">電子叫號</h1>
+    </div>
+
+    <!-- 尚未取號 -->
+    <section id="take" class="hidden">
+      <div class="card center">
+        <div class="label" data-i18n>目前叫號</div>
+        <div class="big-number" id="take-serving">—</div>
+        <p class="muted" id="take-status"></p>
+      </div>
+
+      <div class="card" id="join-card">
+        <div id="join-form">
+          <h2 id="pick-title" data-i18n>請選擇你購買的服務項目</h2>
+          <div class="pick" id="pick"></div>
+          <button class="btn" id="btn-take" data-i18n>領取號碼牌</button>
+        </div>
+        <p class="muted hidden" id="join-msg" style="margin:0"></p>
+      </div>
+
+      <div class="card" id="recover-card">
+        <p class="hidden" id="standalone-hint" style="margin:0 0 10px;font-weight:700" data-i18n>從主畫面打開時，請輸入你的號碼和驗證碼，把號碼牌接回來，接著就可以開啟通知。</p>
+        <details id="recover">
+          <summary data-i18n>已經取過號？找回我的號碼</summary>
+          <form id="recover-form" style="margin-top:12px">
+            <p class="hint" style="margin:0 0 10px" data-i18n>輸入號碼和取號時拿到的 4 位數驗證碼。</p>
+            <div class="row">
+              <label class="field"><span data-i18n>號碼</span><input id="rec-number" type="number" inputmode="numeric" min="1" required /></label>
+              <label class="field"><span data-i18n>驗證碼</span><input id="rec-code" type="text" inputmode="numeric" pattern="\d{4}" maxlength="4" required /></label>
+            </div>
+            <button class="btn secondary" data-i18n>找回號碼牌</button>
+          </form>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n>電子叫號排隊規則</h2>
+        <ol class="rules">
+          <li data-i18n>攤位排隊取貨／選購／結帳</li>
+          <li data-i18n>付款後掃描 QR code 取號，確認簽名／拍立得／合照順序</li>
+          <li id="rule-ahead"></li>
+          <li data-i18n>回到現場請出示頁面號碼</li>
+          <li data-i18n>過號請直接回來現場，找小幫手安排</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 已取號 -->
+    <section id="ticket" class="hidden">
+      <div class="ticket" id="ticket-card">
+        <div class="ticket-head">
+          <img id="t-logo" class="hidden" alt="" />
+          <span class="name" id="t-booth"></span>
+          <span class="time" id="t-time"></span>
+        </div>
+        <div class="ticket-body">
+          <span class="badge" id="status-badge">等待中</span>
+          <div class="ticket-num" id="my-number">—</div>
+          <div class="items-line" id="my-items"></div>
+          <p class="status-msg" id="status-msg"></p>
+        </div>
+        <div class="win-banner hidden" id="win-banner" role="status"></div>
+        <div class="ticket-tear"></div>
+        <div class="ticket-foot">
+          <div><div class="k" data-i18n>驗證碼</div><div class="v" id="my-code">----</div></div>
+          <div style="text-align:right"><div class="k" data-i18n>目前叫號</div><div class="v" id="now-serving">—</div></div>
+        </div>
+      </div>
+
+      <div class="card progress-card" id="stats-card">
+        <div class="top">
+          <div><div class="label" data-i18n>前面還有</div><div class="big"><span id="ahead">0</span><small data-i18n>組</small></div></div>
+          <div style="text-align:right"><div class="label" data-i18n>預估等待</div><div class="big"><span id="eta">0</span><small data-i18n>分</small></div><div class="eta-at" id="eta-at"></div></div>
+        </div>
+        <div class="bar-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" id="bar-track"><div class="bar-fill" id="bar"></div></div>
+        <div class="progress-meta"><span data-i18n>取號</span><span id="bar-label"></span><span data-i18n>輪到你</span></div>
+      </div>
+
+      <div class="card" id="notify-card">
+        <h2 data-i18n>🔔 叫號通知</h2>
+        <p class="muted" id="notify-msg">開啟通知後，即使離開攤位、手機鎖定，輪到你時也會跳出通知。</p>
+        <button class="btn" id="btn-notify">開啟通知</button>
+        <div id="ios-hint" class="hidden">
+          <p class="muted" style="margin-bottom:0" data-i18n-html>iPhone 需要先把此頁面<b>加入主畫面</b>才能收到通知：<br>① 點 Safari 下方的「分享」按鈕 ⬆️<br>② 選擇「加入主畫面」<br>③ 從主畫面打開「叫號」，再按「開啟通知」<br>※ iOS 26 以上，加入時請確認「<b>以網頁 App 開啟</b>」是打開的。<br>※ 號碼會自動帶過去；萬一沒有，用號碼和驗證碼「找回我的號碼」即可。</p>
+        </div>
+      </div>
+
+      <div class="card hidden" id="discord-card">
+        <h2 data-i18n>💬 用 Discord 接收通知</h2>
+        <div id="discord-body"></div>
+      </div>
+
+      <div class="card">
+        <p class="muted" style="margin-top:0" data-i18n-html>📸 請<b>截圖保存</b>號碼和驗證碼。換瀏覽器或號碼不見時，可以在取號頁用「找回我的號碼」找回。</p>
+        <button class="btn ghost small" id="btn-cancel" data-i18n>取消排隊</button>
+      </div>
+    </section>
+
+    <p class="muted center" id="conn"></p>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

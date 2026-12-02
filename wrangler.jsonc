@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Cloudflare 後台的 Worker 名稱必須跟這裡一樣
+  "name": "queue-system",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // these paths go to the worker first: the site root shows the platform page
+    "run_worker_first": ["/", "/index.html", "/admin", "/admin.html", "/poster", "/poster.html"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "QUEUE", "class_name": "QueueDO" },
+      { "name": "PLATFORM", "class_name": "PlatformDO" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["QueueDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["PlatformDO"] }
+  ],
+  "observability": { "enabled": true }
+}

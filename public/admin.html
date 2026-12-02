@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ee6f57" />
+  <meta name="robots" content="noindex" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="攤主叫號" />
+  <link rel="apple-touch-icon" href="/icon-admin-192.png" />
+  <script>
+    (function () {
+      var b = (location.pathname.match(/^\/b\/[a-z0-9-]+/) || [''])[0];
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.href = b + '/manifest.webmanifest?app=admin';
+      document.head.appendChild(l);
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/common.js"></script>
+  <title>攤主叫號台</title>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top-bar">
+      <h1>攤主叫號台</h1>
+      <button type="button" class="bell gear hidden" id="btn-settings" aria-label="設定" title="設定">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button type="button" class="bell" id="btn-news" aria-label="更新內容" title="更新內容">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="dot hidden" id="news-dot"></span>
+      </button>
+      <div class="coach hidden" id="coach" role="dialog" aria-labelledby="coach-title">
+        <h3 id="coach-title">👋 歡迎使用叫號台！</h3>
+        <p>開始叫號前，請先點右上角的 <b>⚙️ 設定</b>：</p>
+        <ol>
+          <li>攤位名稱、Logo、主題色</li>
+          <li>服務項目（來賓取號時選擇）</li>
+          <li>連接你的 Discord 伺服器（選用）</li>
+        </ol>
+        <div class="row">
+          <button type="button" class="btn small" id="coach-go">前往設定</button>
+          <button type="button" class="btn small ghost" id="coach-later">等一下</button>
+        </div>
+      </div>
+      <div class="coach hidden" id="coach-app" role="dialog" aria-labelledby="coach-app-title">
+        <h3 id="coach-app-title">📲 再一步：把叫號台變成 App</h3>
+        <p>放到手機主畫面後，會多一個「攤主叫號」圖示。活動當天點一下就打開，不用再找網址。</p>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn small" id="coach-app-go">教我怎麼做</button>
+          <button type="button" class="btn small ghost" id="coach-app-later">以後再說</button>
+        </div>
+      </div>
+    </header>
+
+    <section id="setup" class="card hidden">
+      <h2>第一次使用：設定攤主密碼</h2>
+      <p class="muted">之後用這組密碼登入叫號台。請設定至少 6 碼、不容易猜到的密碼。</p>
+      <form id="setup-form">
+        <input id="setup-pin" type="password" autocomplete="new-password" placeholder="新密碼" required minlength="4" />
+        <input id="setup-pin2" type="password" autocomplete="new-password" placeholder="再輸入一次" required minlength="4" style="margin-top:8px" />
+        <button class="btn" style="margin-top:10px">設定並登入</button>
+      </form>
+    </section>
+
+    <section id="login" class="card hidden">
+      <h2>請輸入攤主密碼</h2>
+      <form id="login-form">
+        <input id="pin" type="password" autocomplete="current-password" placeholder="密碼" required />
+        <button class="btn" style="margin-top:10px">登入</button>
+      </form>
+    </section>
+
+    <section id="panel" class="hidden">
+      <div class="card">
+        <div class="now-head">
+          <img id="a-logo" class="logo hidden" alt="" />
+          <div class="info">
+            <div class="booth-name" id="booth-name"></div>
+            <div class="muted">每組約 <b id="mpg">3</b> 分鐘</div>
+          </div>
+          <div class="nowserving"><div class="label">目前叫號</div><div class="n" id="now-serving">—</div></div>
+        </div>
+        <div class="items-line" id="now-items" style="justify-content:flex-end"></div>
+        <div class="counts">
+          <div><b id="waiting-count">0</b><span>等待中</span></div>
+          <div><b id="called-count">0</b><span>處理中</span></div>
+          <div><b id="done-count">0</b><span>已完成</span></div>
+        </div>
+        <p class="muted hidden" id="paused-msg" style="color:var(--danger);margin:12px 0 0;font-weight:700">⏸ 目前暫停取號中，來賓無法取號</p>
+      </div>
+
+      <div class="card">
+        <h2>處理中</h2>
+        <div id="list-called"></div>
+      </div>
+
+      <div class="card">
+        <h2>等待中</h2>
+        <div id="list-waiting"></div>
+      </div>
+
+      <div class="card hidden" id="skipped-card">
+        <h2>過號</h2>
+        <div id="list-skipped"></div>
+      </div>
+
+      <div class="card hidden" id="install-card"></div>
+
+      <div class="card">
+        <details id="lottery">
+          <summary>🎁 抽獎</summary>
+          <div style="margin-top:12px">
+            <label class="field">獎品<input id="lot-prize" maxlength="40" placeholder="例如：簽名拍立得" /></label>
+            <label class="field">抽誰
+              <select id="lot-scope">
+                <option value="all">今天所有來賓</option>
+                <option value="done">只抽已完成服務的</option>
+              </select>
+            </label>
+            <label class="field">幾分鐘內沒來領，就可以重抽<input id="lot-minutes" type="number" min="1" max="240" value="10" /></label>
+            <p class="hint" id="lot-count" style="margin-top:0"></p>
+            <button type="button" class="btn" id="btn-draw">🎁 開始抽獎</button>
+            <p class="hint">每人機會一樣；同一個人不會重複中獎，取消排隊的不算。中獎的來賓會收到通知（有連結 Discord 的會被 @），號碼牌會變成中獎樣式，到攤位出示驗證碼領獎。</p>
+            <div id="lot-list"></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details id="check">
+          <summary>🩺 開攤前檢查</summary>
+          <div style="margin-top:12px">
+            <p class="muted" style="margin:0 0 10px">開攤前按一下，確認網路、通知和 Discord 都正常，有問題會告訴你怎麼處理。</p>
+            <ul class="check-list" id="check-list"></ul>
+            <button type="button" class="btn" id="btn-check">開始檢查</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details id="stats">
+          <summary>📊 今日統計與匯出</summary>
+          <div style="margin-top:12px" id="stats-body"><p class="muted">載入中…</p></div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn secondary" id="btn-stats">更新統計</button>
+            <button class="btn" id="btn-csv">下載 Excel 表格（CSV）</button>
+          </div>
+          <hr class="sep" />
+          <h3 style="margin:0 0 4px">📅 歷史紀錄</h3>
+          <p class="hint" style="margin:0 0 6px">每次「清空所有號碼」前，系統會自動把當時的資料存在這裡（保留最近 30 次）。</p>
+          <div id="history"><p class="muted">載入中…</p></div>
+        </details>
+      </div>
+
+    </section>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet tall" id="settings">
+      <div class="sheet-head sticky">
+        <h2 id="settings-title">⚙️ 設定</h2>
+        <button type="button" class="btn small ghost" id="settings-close">關閉</button>
+      </div>
+          <div>
+            <label class="field">攤位名稱<input id="set-name" maxlength="40" /></label>
+            <hr class="sep" />
+            <h3>攤位外觀</h3>
+            <div class="logo-edit">
+              <img id="logo-preview" class="logo hidden" alt="攤位 Logo" />
+              <div class="ph" id="logo-ph">無 Logo</div>
+              <div class="row" style="flex:1">
+                <label class="btn small secondary" for="logo-file">上傳 Logo</label>
+                <button type="button" class="btn small danger hidden" id="btn-logo-remove">移除</button>
+              </div>
+              <input type="file" id="logo-file" accept="image/*" class="hidden" />
+            </div>
+            <p class="hint">建議用正方形圖片，會自動裁成圓形，顯示在來賓頁、號碼牌、海報和 App 圖示。</p>
+            <div class="label">主題色（立即套用到你的所有頁面）</div>
+            <div class="swatches" id="swatches"></div>
+            <hr class="sep" />
+            <h3 id="dc-section">Discord 叫號通知</h3>
+            <p style="margin:0 0 8px;font-weight:700" id="dc-status"></p>
+            <p class="hint">連接後，來賓取號時可以選「用 Discord 接收通知」，授權一次就會自動加入你的 Discord 伺服器。叫到號時，系統在你選的頻道 @ 那位來賓，他的手機鎖定也會跳通知。沒有用 Discord 的來賓，頻道也會顯示「叫到幾號、買了什麼」，方便小幫手一起看。</p>
+            <div id="dc-own" class="hidden">
+              <label class="field">叫號用的頻道<select id="dc-channel"><option value="">載入中…</option></select></label>
+              <div class="row" style="margin-bottom:12px">
+                <button type="button" class="btn small secondary" id="btn-dc-create">建立新頻道</button>
+                <button type="button" class="btn small danger" id="btn-dc-disconnect">中斷連接</button>
+              </div>
+            </div>
+            <div class="row" style="margin-bottom:12px">
+              <button type="button" class="btn small hidden" id="btn-dc-connect">連接我的 Discord 伺服器</button>
+              <a class="btn small secondary hidden" id="dc-open" target="_blank" rel="noopener">打開 Discord 頻道</a>
+              <button type="button" class="btn small secondary hidden" id="btn-webhook-test">傳送測試訊息</button>
+            </div>
+            <hr class="sep" />
+            <label class="field">服務項目（一行一個）<textarea id="set-items" rows="4"></textarea></label>
+            <label class="check"><input type="checkbox" id="set-items-required" /> 取號時一定要選擇項目</label>
+
+            <hr class="sep" />
+            <label class="field">剩幾組時提醒來賓返回<input id="set-ahead" type="number" min="0" max="50" /></label>
+            <label class="check"><input type="checkbox" id="set-auto-eta" /> 依照實際叫號速度自動估算等待時間</label>
+            <label class="field">每組平均處理時間（分鐘）<input id="set-avg" type="number" min="0" max="120" step="0.5" /></label>
+            <p class="hint">自動估算時，前 3 組叫號完成之前會先用這個時間。</p>
+
+            <hr class="sep" />
+            <label class="field">叫號後幾分鐘沒到算過號<input id="set-noshow" type="number" min="1" max="120" /></label>
+            <label class="check"><input type="checkbox" id="set-auto-skip" /> 時間到自動過號，並通知來賓找小幫手</label>
+
+            <hr class="sep" />
+            <label class="field">取號方式
+              <select id="set-join-mode">
+                <option value="open">固定 QR code（海報掃了就能取號）</option>
+                <option value="rotating">現場動態 QR code（防止遠端取號）</option>
+              </select>
+            </label>
+            <label class="field">動態 QR code 每幾分鐘更換<input id="set-rotate" type="number" min="1" max="60" /></label>
+            <p class="hint">選「現場動態」時，海報只能看叫號進度。取號要用上方「顯示取號 QR code」給付完款的來賓掃。</p>
+
+
+            <div class="row">
+              <button class="btn" id="btn-save">儲存設定</button>
+              <button class="btn warn" id="btn-pause">暫停取號</button>
+            </div>
+
+            <hr class="sep" />
+            <h3>📲 把叫號台變成 App</h3>
+            <p class="hint" style="margin-top:0">放到手機主畫面，點圖示就能直接打開叫號台。</p>
+            <button type="button" class="btn secondary" id="btn-home-guide">教我放到主畫面</button>
+            <hr class="sep" />
+            <a class="btn secondary" id="poster-link" href="/poster" target="_blank">🖨 開啟 QR code 海報</a>
+            <p class="muted">來賓網址：<span id="guest-url"></span></p>
+
+            <hr class="sep" />
+            <label class="field">修改攤主密碼<input id="set-pin" type="password" autocomplete="new-password" placeholder="新密碼（至少 4 碼）" /></label>
+            <button class="btn ghost" id="btn-pin">更新密碼</button>
+            <hr class="sep" />
+            <div class="row">
+              <button class="btn ghost" id="btn-logout">登出</button>
+              <button class="btn ghost" id="btn-reset" style="color:#b00">清空所有號碼（重置）</button>
+            </div>
+            <p class="hint" style="margin-top:8px">清空前會自動保存到「📊 今日統計 → 歷史紀錄」，之後還能查看和下載。</p>
+          </div>
+    </div>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="news" role="dialog" aria-modal="true" aria-labelledby="news-title">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="news-title">🔔 更新內容</h2>
+        <button type="button" class="btn small ghost" id="news-close">關閉</button>
+      </div>
+      <div id="news-list"></div>
+    </div>
+  </div>
+
+  <div class="action-bar hidden" id="action-bar">
+    <div class="inner">
+      <button type="button" class="btn call" id="btn-call-next">📣 叫下一號</button>
+      <button type="button" class="btn secondary qr" id="btn-show-qr" aria-label="顯示取號 QR code" title="顯示取號 QR code">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h3v2h-3v-2zm-4 4h2v3h-2v-3zm4 0h3v3h-3v-3zm-2 2h2v1h-2v-1z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="draw-ov hidden" id="draw-ov" role="dialog" aria-modal="true" aria-labelledby="draw-title">
+    <div class="draw-box">
+      <div class="draw-prize" id="draw-title"></div>
+      <div class="draw-num" id="draw-num">?</div>
+      <div class="draw-sub" id="draw-sub">抽獎中…</div>
+      <button type="button" class="btn hidden" id="draw-close">關閉</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="overlay" role="dialog" aria-modal="true">
+    <h2 id="ov-title"></h2>
+    <p class="muted" id="ov-sub" style="margin:0"></p>
+    <div class="qr-box" id="ov-qr"></div>
+    <p class="count" id="ov-count"></p>
+    <button class="btn ghost" id="ov-close" style="max-width:320px">關閉</button>
+  </div>
+
+  <script src="/vendor/qrcode.js"></script>
+  <script src="/changelog.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
