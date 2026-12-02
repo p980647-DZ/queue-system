@@ -606,7 +606,9 @@
       else if (d.status === 'forfeited') status = '⌛ 沒來領，已重抽';
       else {
         status = left > 0 ? `等待領獎，還有 ${Math.ceil(left / 60000)} 分鐘` : '<b style="color:var(--danger)">已超過領獎時間</b>';
+        if (d.recalls) status += ` · 已再次叫號 ${d.recalls} 次（${fmtTime(d.recalledAt)}）`;
         acts = `<button type="button" class="btn small" data-lot="claim" data-id="${esc(d.id)}">已領獎</button>`
+          + `<button type="button" class="btn small ghost" data-lot="recall" data-id="${esc(d.id)}">📣 再次叫號</button>`
           + `<button type="button" class="btn small secondary" data-lot="redraw" data-id="${esc(d.id)}" ${left > 0 ? 'disabled' : ''}>重抽</button>`;
       }
       return `<div class="lot-row ${d.status}"><span class="n">${d.number}</span><div class="tx"><b>${esc(d.prize)}</b>
@@ -681,6 +683,13 @@
         const r = await api(`/lottery/${b.dataset.id}/redraw`, {});
         await rollTo(r);
         lotPreview();
+        return;
+      }
+      if (act === 'recall') {
+        b.disabled = true;
+        const r = await api(`/lottery/${b.dataset.id}/recall`, {});
+        render(await api('/state'));
+        toast(r.pushed ? `📣 已再次通知 ${r.draw.number} 號` : `${r.draw.number} 號沒有開通知，請現場喊號`);
         return;
       }
       render((await api(`/lottery/${b.dataset.id}/${act}`, {}), await api('/state')));

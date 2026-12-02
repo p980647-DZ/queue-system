@@ -833,10 +833,25 @@ export class QueueDO extends DurableObject {
       const r = await this.drawOnce(prize, f, claimMinutes);
       return r.error ? err(r.error, 409) : json(r);
     }
-    const m = path.match(/^\/lottery\/([\w-]+)\/(claim|unclaim|redraw)$/);
+    const m = path.match(/^\/lottery\/([\w-]+)\/(claim|unclaim|redraw|recall)$/);
     if (!m) return err('Not found', 404);
     const d = this.draws.find((x) => x.id === m[1]);
     if (!d) return err('找不到這次抽獎', 404);
+    if (m[2] === 'recall') {
+      // remind the winner again (push + Discord @, or a channel announcement)
+      if (d.status !== 'pending') return err(d.status === 'claimed' ? '已經領獎了' : '這次已經重抽過了', 409);
+      if (d.recalledAt && Date.now() - d.recalledAt < 15000) return err('剛剛已經叫過了，請稍等幾秒', 429);
+      const t = this.tickets.get(d.ticketId);
+      if (!t) return err('找不到這張號碼牌', 404);
+      d.recalls = (d.recalls || 0) + 1;
+      d.recalledAt = Date.now();
+      this.meta.draws = [...this.draws];
+      await this.changed();
+      const L = textFor(t);
+      const pushed = await this.push(t, { title: L.won(t.number), body: L.wonBody(d.prize, this.meta.boothName), tag: `win-${d.id}-${d.recalls}`, url: this.ticketUrl(t), requireInteraction: true });
+      if (!t.discordUserId) this.ctx.waitUntil(this.channelPost(`📣 ${this.meta.boothName} 抽獎再次叫號：**${t.number} 號**請來領獎（${d.prize}）`));
+      return json({ draw: d, pushed });
+    }
     if (m[2] === 'claim' || m[2] === 'unclaim') {
       if (d.status === 'forfeited') return err('這次中獎已經重抽，不能再領取', 409);
       d.status = m[2] === 'claim' ? 'claimed' : 'pending';
